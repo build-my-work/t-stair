@@ -1,48 +1,36 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
-import { fakeTimers } from "../../test/render";
-import { observeSelectionActions, SELECTION_MULTI_CLICK_INTERVAL_MS } from "./selectionActions";
+import { observeSelectionActions } from "./selectionActions";
 
-describe("observeSelectionActions", () => {
-  it.each([
-    { immediateMultiClick: false, nextFrame: [], afterInterval: [[{ x: 40, y: 12 }]] },
-    { immediateMultiClick: true, nextFrame: [[null]], afterInterval: [[null]] },
-  ])(
-    "double-click with immediateMultiClick=$immediateMultiClick",
-    ({ immediateMultiClick, nextFrame, afterInterval }) => {
-      using stack = new DisposableStack();
-      const element = stack.adopt(document.body.appendChild(document.createElement("div")), (e) =>
-        e.remove(),
-      );
-      stack.use(fakeTimers());
-      const onSelection = vi.fn();
-      const actions = observeSelectionActions({
-        element,
-        immediateMultiClick,
-        onSelection,
-        onDismiss: () => {},
-      });
-      stack.defer(() => actions.dispose());
+it("keeps the selection while a portaled action receives focus or a pointer press", () => {
+  const region = document.createElement("section");
+  const toolbar = document.createElement("div");
+  const popup = document.createElement("div");
+  const menuItem = document.createElement("button");
+  const outside = document.createElement("button");
+  region.append(toolbar);
+  popup.append(menuItem);
+  document.body.append(region, popup, outside);
 
-      element.dispatchEvent(
-        new PointerEvent("pointerdown", { bubbles: true, isPrimary: true, button: 0 }),
-      );
-      element.dispatchEvent(
-        new MouseEvent("mouseup", {
-          bubbles: true,
-          button: 0,
-          detail: 2,
-          clientX: 40,
-          clientY: 12,
-        }),
-      );
+  const onDismiss = vi.fn();
+  const observer = observeSelectionActions({
+    element: region,
+    getActionElement: () => toolbar,
+    getActionPopup: () => popup,
+    onSelection: vi.fn(),
+    onDismiss,
+  });
+  try {
+    menuItem.focus();
+    menuItem.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, isPrimary: true }));
+    expect(onDismiss).not.toHaveBeenCalled();
 
-      vi.advanceTimersByTime(20);
-      expect(onSelection.mock.calls).toEqual(nextFrame);
-      vi.advanceTimersByTime(SELECTION_MULTI_CLICK_INTERVAL_MS - 21);
-      expect(onSelection.mock.calls).toEqual(nextFrame);
-      vi.advanceTimersByTime(50);
-      expect(onSelection.mock.calls).toEqual(afterInterval);
-    },
-  );
+    outside.focus();
+    expect(onDismiss).toHaveBeenCalledExactlyOnceWith("cancel");
+  } finally {
+    observer.dispose();
+    region.remove();
+    popup.remove();
+    outside.remove();
+  }
 });

@@ -1,3 +1,5 @@
+import { StairQuoteRecord } from "@t3tools/contracts";
+import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
   composerFileAttachmentMimeType,
   composerImageDedupKey,
@@ -80,6 +82,7 @@ import {
   type ComposerContextReference,
   ensureInlineContextReferences,
   formatInlineContextReference,
+  referencedQuoteContexts,
   removeInlineContextReference,
 } from "./lib/composerContextReferences";
 import {
@@ -345,6 +348,7 @@ const PersistedComposerThreadDraftState = Schema.Struct({
   reviewComments: Schema.optionalKey(Schema.Array(ReviewCommentContextSchema)),
   threadContexts: Schema.optionalKey(Schema.Array(ThreadContextRecord)),
   environmentContexts: Schema.optionalKey(Schema.Array(EnvironmentContextRecord)),
+  quoteContexts: Schema.optionalKey(Schema.Array(StairQuoteRecord)),
   replyTo: Schema.optionalKey(ResponseContextRecord),
   modelSelectionByProvider: Schema.optionalKey(Schema.Record(ProviderInstanceId, ModelSelection)),
   activeProvider: Schema.optionalKey(Schema.NullOr(ProviderInstanceId)),
@@ -463,6 +467,7 @@ export type ComposerContextInsertionHandler = (
   references: ReadonlyArray<ComposerContextReference>,
 ) => boolean;
 const contextInsertionHandlers = new Map<string, ComposerContextInsertionHandler>();
+const isStairQuoteRecord = Schema.is(StairQuoteRecord);
 
 export interface ComposerThreadDraftState {
   prompt: string;
@@ -475,6 +480,7 @@ export interface ComposerThreadDraftState {
   reviewComments: ReviewCommentContext[];
   threadContexts: ThreadContextRecord[];
   environmentContexts: EnvironmentContextRecord[];
+  quoteContexts?: ReadonlyArray<StairQuoteRecord>;
   /** The response this message replies to. It becomes a context record when the message is sent. */
   replyTo: ResponseContextRecord | null;
   modelSelectionByProvider: Partial<Record<ProviderInstanceId, ModelSelection>>;
@@ -765,6 +771,11 @@ interface ComposerDraftStoreState {
   setEnvironmentContexts: (
     threadRef: ComposerThreadTarget,
     records: ReadonlyArray<EnvironmentContextRecord>,
+  ) => void;
+  setQuoteContexts: (
+    threadRef: ComposerThreadTarget,
+    records: ReadonlyArray<StairQuoteRecord>,
+    options?: { readonly appendReference?: boolean },
   ) => void;
   clearPersistedAttachments: (threadRef: ComposerThreadTarget) => void;
   syncPersistedAttachments: (
@@ -2191,6 +2202,12 @@ function normalizePersistedDraftsByThreadId(
     const previewAnnotations = Array.isArray(draftCandidate.previewAnnotations)
       ? draftCandidate.previewAnnotations.filter(isPreviewAnnotationPayload)
       : [];
+    const quoteContexts = Array.isArray(draftCandidate.quoteContexts)
+      ? referencedQuoteContexts(
+          promptCandidate,
+          draftCandidate.quoteContexts.filter(isStairQuoteRecord),
+        )
+      : [];
     const replyTo = isResponseContextRecord(draftCandidate.replyTo) ? draftCandidate.replyTo : null;
     const legacyElements =
       "elementContexts" in draftValue && Array.isArray(draftValue.elementContexts)
@@ -2334,6 +2351,7 @@ function normalizePersistedDraftsByThreadId(
       ...(reviewComments.length > 0 ? { reviewComments } : {}),
       ...(threadContexts.length > 0 ? { threadContexts } : {}),
       ...(environmentContexts.length > 0 ? { environmentContexts } : {}),
+      ...(quoteContexts.length > 0 ? { quoteContexts: [...quoteContexts] } : {}),
       ...(replyTo ? { replyTo: replyTo as DeepMutable<ResponseContextRecord> } : {}),
       ...(hasModelData
         ? {
@@ -2431,6 +2449,7 @@ export function partializeComposerDraftStoreState(
     }
     const hasModelData =
       Object.keys(draft.modelSelectionByProvider).length > 0 || draft.activeProvider !== null;
+    const quoteContexts = referencedQuoteContexts(draft.prompt, draft.quoteContexts);
     if (
       draft.prompt.length === 0 &&
       draft.persistedAttachments.length === 0 &&
@@ -2499,6 +2518,7 @@ export function partializeComposerDraftStoreState(
       ...(draft.environmentContexts.length > 0
         ? { environmentContexts: draft.environmentContexts.map((record) => ({ ...record })) }
         : {}),
+      ...(quoteContexts.length > 0 ? { quoteContexts: [...quoteContexts] } : {}),
       ...(draft.replyTo
         ? { replyTo: { ...draft.replyTo } as DeepMutable<ResponseContextRecord> }
         : {}),
@@ -2785,6 +2805,9 @@ function toHydratedThreadDraft(
     reviewComments: persistedDraft.reviewComments?.map((comment) => ({ ...comment })) ?? [],
     threadContexts: persistedDraft.threadContexts?.map((record) => ({ ...record })) ?? [],
     environmentContexts: persistedDraft.environmentContexts?.map((record) => ({ ...record })) ?? [],
+    ...(persistedDraft.quoteContexts?.length
+      ? { quoteContexts: persistedDraft.quoteContexts }
+      : {}),
     replyTo: persistedDraft.replyTo ?? null,
     modelSelectionByProvider,
     activeProvider,
@@ -3336,9 +3359,29 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           }
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
+            const previousReferences = existing.quoteContexts?.length
+              ? new Set(
+                  collectComposerContextReferences(existing.prompt).map(
+                    ({ contextId }) => contextId,
+                  ),
+                )
+              : null;
+            const references = previousReferences?.size
+              ? new Set(collectComposerContextReferences(prompt).map(({ contextId }) => contextId))
+              : null;
             const nextDraft: ComposerThreadDraftState = {
               ...existing,
               prompt,
+              ...(previousReferences && references
+                ? {
+                    quoteContexts:
+                      existing.quoteContexts?.filter(
+                        (record) =>
+                          !previousReferences.has(record.contextId) ||
+                          references.has(record.contextId),
+                      ) ?? [],
+                  }
+                : {}),
             };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) {
@@ -4297,6 +4340,26 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
+        setQuoteContexts: (threadRef, records, options) => {
+          const threadKey = resolveComposerDraftKey(get(), threadRef);
+          if (!threadKey) return;
+          set((state) => {
+            const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
+            return {
+              draftsByThreadKey: {
+                ...state.draftsByThreadKey,
+                [threadKey]: {
+                  ...existing,
+                  prompt:
+                    options?.appendReference === false
+                      ? existing.prompt
+                      : ensureInlineContextReferences(existing.prompt, records),
+                  quoteContexts: records,
+                },
+              },
+            };
+          });
+        },
         addEnvironmentContexts: (threadRef, records, options) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef);
           if (!threadKey) return;
@@ -4469,6 +4532,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             const nextDraft: ComposerThreadDraftState = {
               ...current,
               ...composerDraftContent(createEmptyThreadDraft()),
+              ...(current.quoteContexts ? { quoteContexts: [] } : {}),
             };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) {

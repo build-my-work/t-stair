@@ -33,7 +33,10 @@ import { type ReviewCommentContext } from "../../reviewCommentContext";
 import { collapseExpandedComposerCursor } from "../../composer-logic";
 import { collectComposerPromptInlineTokens } from "../../composer-editor-mentions";
 import { compressImageForStash } from "../../lib/imageCompression";
-import { formatInlineContextReference } from "~/lib/composerContextReferences";
+import {
+  formatInlineContextReference,
+  referencedQuoteContexts,
+} from "~/lib/composerContextReferences";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { pendingDraftWork } from "./pendingDraftWork";
 import { countPreparingComposerImages } from "./preparingComposerImages";
@@ -515,7 +518,8 @@ export function useComposerStash(input: {
       });
       return;
     }
-    const replyTo = getComposerDraft(composerDraftTarget)?.replyTo;
+    const draft = getComposerDraft(composerDraftTarget);
+    const replyTo = draft?.replyTo;
     const trimmedPrompt = promptRef.current.trim();
     // A trailing chip only parses with whitespace after it, so keep one space to restore it.
     const endsWithChip =
@@ -528,7 +532,8 @@ export function useComposerStash(input: {
     const stashedRecords: ComposerContextRecord[] = [
       ...(replyTo ? [replyTo] : []),
       ...composerThreadContexts,
-      ...(getComposerDraft(composerDraftTarget)?.environmentContexts ?? []),
+      ...(draft?.environmentContexts ?? []),
+      ...referencedQuoteContexts(prompt, draft?.quoteContexts),
       ...readTerminalContexts().map(terminalContextRecord),
       ...composerReviewComments.map(reviewCommentContextRecord),
       ...composerPreviewAnnotations.map((annotation) =>

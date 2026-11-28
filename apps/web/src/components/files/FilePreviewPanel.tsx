@@ -1,3 +1,10 @@
+import { CreateMindmapAction } from "~/stair/CreateMindmapAction";
+import { QuoteActions } from "~/stair/QuoteActions";
+import { captureFileSelection, textLocation } from "~/stair/readingRange";
+import { requestSelection } from "~/stair/selection";
+import type { StairBook, StairQuote } from "@t3tools/contracts";
+import { StairReader } from "~/stair/Reader";
+import { useProject } from "~/state/entities";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, Table2Icon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -71,10 +78,12 @@ import { useRemoteOpenState } from "~/remoteOpen";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { observeSelectionActions } from "~/lib/selectionActions";
+import type { BookQuotation } from "~/rightPanelStore";
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "~/hooks/useLocalStorage";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
-import { cn, isMacPlatform } from "~/lib/utils";
+import { cn, isMacPlatform, randomUUID } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import type { ChatFileAttachment } from "~/types";
 import { isHostPath } from "@t3tools/shared/path";
@@ -163,6 +172,7 @@ interface FilePreviewPanelProps {
   openInShortcutEnabled: boolean;
   revealLine: number | null;
   revealRequestId: number;
+  bookQuotation?: BookQuotation | undefined;
   onOpenFile: (relativePath: string) => void;
   onNavigateFolder: (relativePath: string, folderTrail: string, keepSource: boolean) => void;
   /** Retained descendant breadcrumb path after navigating up; see navigateFolder. */
@@ -277,15 +287,22 @@ export function WorkspaceBrowserPreview(props: {
   readonly workspaceRoot: string;
   readonly title: string;
   readonly workspaceMutationId: string | null;
+  readonly book?: Omit<StairBook, "revision"> | undefined;
+  readonly bookQuotation?: BookQuotation | undefined;
 }) {
   const pdf = isPdfPreviewFile(props.absolutePath);
-  const resource = workspaceAssetResource({
+  const previewResource = workspaceAssetResource({
     kind: pdf ? "media-file" : "workspace-file",
     threadRef: props.threadRef,
     draft: props.draft,
     workspaceRoot: props.workspaceRoot,
     absolutePath: props.absolutePath,
   });
+  const resource =
+    props.book &&
+    (previewResource._tag === "media-file" || previewResource._tag === "draft-workspace-file")
+      ? { ...previewResource, includeContentFingerprint: true as const }
+      : previewResource;
   // Each workspace mutation re-mints the URL: a file outside the workspace is signed by its
   // inode, which an atomic replace changes.
   const assetUrl = useAssetUrlState(props.environmentId, resource, props.workspaceMutationId);
@@ -293,6 +310,7 @@ export function WorkspaceBrowserPreview(props: {
   // Servers that report the file's revision let an unchanged page stay loaded; older ones only
   // offer the workspace mutation, which changes after every command.
   const fileRevision = assetUrl._tag === "Success" ? assetUrl.fileRevision : undefined;
+  const fingerprint = assetUrl._tag === "Success" ? assetUrl.contentFingerprint : undefined;
   const latestRevision = fileRevision ?? props.workspaceMutationId;
   // The HTML frame keeps the URL it loaded, so it moves only once a re-minted URL has arrived.
   const [frame, setFrame] = useState<HtmlPreviewFrame | null>(null);
@@ -347,7 +365,7 @@ export function WorkspaceBrowserPreview(props: {
     );
   }
   const documentId = `${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}`;
-  return (
+  const preview = (
     <BrowserDocumentFrame
       src={`${url}${revisionSuffix}`}
       documentKey={`${documentId}:${revision}${pdf ? "" : `:${frame?.renewAt}`}`}
@@ -355,6 +373,7 @@ export function WorkspaceBrowserPreview(props: {
       title={props.title}
       pdf={pdf}
       threadRef={props.threadRef}
+      renewPdfSource={props.book ? refreshAssetUrl : undefined}
       pdfActions={
         <WorkspacePdfSaveAction
           environmentId={props.environmentId}
@@ -363,6 +382,17 @@ export function WorkspaceBrowserPreview(props: {
         />
       }
     />
+  );
+  return props.book && fingerprint ? (
+    <StairReader
+      key={fileRevision}
+      book={{ ...props.book, revision: fingerprint }}
+      quotation={props.bookQuotation}
+    >
+      {preview}
+    </StairReader>
+  ) : (
+    preview
   );
 }
 
@@ -527,53 +557,80 @@ function WorkspaceDocumentPreview(props: {
   readonly workspaceRoot: string;
   readonly name: string;
   readonly workspaceMutationId: string | null;
+  readonly book?: Omit<StairBook, "revision"> | undefined;
+  readonly bookQuotation?: BookQuotation | undefined;
   readonly refreshRevision: number;
 }) {
+  const bookMetadata = props.book ? { includeContentFingerprint: true as const } : {};
   const resource =
     props.draft && props.document
       ? {
           _tag: "draft-workspace-file" as const,
           cwd: props.workspaceRoot,
           path: props.absolutePath,
+          ...bookMetadata,
         }
       : {
           _tag: "media-file" as const,
           threadId: props.threadRef.threadId,
           path: props.absolutePath,
           ...(props.document ? {} : { disposition: "attachment" as const }),
+          ...bookMetadata,
         };
   const gt = useGT();
-  // Drafts keep reloading on every workspace mutation, as before.
-  const revisioned = resource._tag === "media-file";
+  const revisioned = resource._tag === "media-file" || props.book !== undefined;
   const assetUrl = useAssetUrlState(
     props.environmentId,
     revisioned ? resource : null,
     props.workspaceMutationId ?? undefined,
   );
   const resolved =
-    assetUrl._tag === "Success" ? (assetUrl.fileRevision ?? props.workspaceMutationId) : undefined;
+    assetUrl._tag === "Success"
+      ? {
+          revision: assetUrl.fileRevision ?? props.workspaceMutationId,
+          fingerprint: assetUrl.contentFingerprint,
+        }
+      : undefined;
   // A reconnect reports Loading and keeps the last revision, so the open file stays loaded;
   // a failure (say the file was deleted) remounts so the preview shows its error.
   const [shown, setShown] = useState(resolved);
-  if (resolved !== undefined && resolved !== shown) setShown(resolved);
+  if (
+    resolved &&
+    (resolved.revision !== shown?.revision || resolved.fingerprint !== shown?.fingerprint)
+  )
+    setShown(resolved);
+  const opened = resolved ?? shown;
   const revision = !revisioned
     ? props.workspaceMutationId
     : assetUrl._tag === "Failure"
       ? `failure:${props.workspaceMutationId}`
-      : (resolved ?? shown);
+      : opened?.revision;
   // Waiting on the first revision keeps the preview from mounting twice when it opens.
   if (revisioned && revision === undefined && assetUrl._tag === "Loading") {
     return <FileSurfaceLoading />;
   }
-  return (
+  const previewKey = `${revision}:${props.refreshRevision}`;
+  const preview = (
     <AttachmentFilePreview
-      key={`${revision}:${props.refreshRevision}`}
+      key={previewKey}
       name={props.name}
       mimeType="application/octet-stream"
       sizeBytes={0}
       asset={{ environmentId: props.environmentId, resource }}
       origin={gt("File", { $context: "label for a file opened from the workspace" })}
     />
+  );
+  const fingerprint = assetUrl._tag === "Failure" ? undefined : opened?.fingerprint;
+  return props.book && fingerprint ? (
+    <StairReader
+      key={previewKey}
+      book={{ ...props.book, revision: fingerprint }}
+      quotation={props.bookQuotation}
+    >
+      {preview}
+    </StairReader>
+  ) : (
+    preview
   );
 }
 
@@ -880,6 +937,7 @@ interface EditableFileSurfaceProps {
   relativePath: string;
   composerDraftTarget: ScopedThreadRef | DraftId;
   contents: string;
+  revision?: string | undefined;
   resolvedTheme: "light" | "dark";
   revealRequestId: number;
   wordWrap: boolean;
@@ -900,6 +958,7 @@ function EditableFileSurface({
   relativePath,
   composerDraftTarget,
   contents,
+  revision,
   resolvedTheme,
   revealRequestId,
   wordWrap,
@@ -956,7 +1015,7 @@ function EditableFileSurface({
   }: EditorChangeEvent<"file", FileCommentAnnotationGroup, undefined>) => {
     if (file.contents === getProjectFileContents(environmentId, cwd, relativePath)) return;
     setEditedContents(file.contents);
-    setProjectFileQueryData(environmentId, cwd, relativePath, file.contents);
+    setProjectFileQueryData(environmentId, cwd, relativePath, file.contents, revision);
     changeFileSaveSession(saveTarget, file.contents);
     if (!nextLineAnnotations) return;
     const remapped = remapFileCommentAnnotations(nextLineAnnotations);
@@ -1193,6 +1252,7 @@ function RenderedMarkdownSurface({
   cwd,
   relativePath,
   contents,
+  revision,
   threadRef,
   workspaceMutationId,
   readOnly,
@@ -1220,7 +1280,7 @@ function RenderedMarkdownSurface({
           getOptimisticProjectFileQueryData(environmentId, cwd, relativePath)?.contents ?? contents;
         const nextContents = setMarkdownTaskChecked(currentContents, markerOffset, checked);
         if (nextContents === currentContents) return;
-        setProjectFileQueryData(environmentId, cwd, relativePath, nextContents);
+        setProjectFileQueryData(environmentId, cwd, relativePath, nextContents, revision);
         changeFileSaveSession(saveTarget, nextContents);
       };
 
@@ -1259,6 +1319,8 @@ function initialExplorerOpen(): boolean {
   }
 }
 
+const DrawnixFile = lazy(() => import("~/stair/DrawnixFile"));
+
 export default function FilePreviewPanel({
   environmentId,
   cwd,
@@ -1273,6 +1335,7 @@ export default function FilePreviewPanel({
   openInShortcutEnabled,
   revealLine,
   revealRequestId,
+  bookQuotation,
   onOpenFile,
   onNavigateFolder,
   folderTrail,
@@ -1308,12 +1371,34 @@ export default function FilePreviewPanel({
   const isImage = relativePath !== null && !isVideo && isWorkspaceImagePreviewPath(relativePath);
   const isMedia = isImage || isVideo || isAudio;
   const isPdf = relativePath !== null && isPdfPreviewFile(relativePath);
+  const isDrawnix = relativePath !== null && /\.drawnix$/i.test(relativePath);
+  const readingProject = useProject(projectId === undefined ? null : { environmentId, projectId });
+  const readingBook: Omit<StairBook, "revision"> | undefined =
+    readingProject &&
+    relativePath &&
+    !attachment &&
+    !isHostPath(relativePath) &&
+    /\.(pdf|epub)$/i.test(relativePath)
+      ? {
+          environmentId,
+          projectId: readingProject.id,
+          threadId: threadRef.threadId,
+          relativePath,
+          workspaceRoot: cwd,
+          root: cwd === readingProject.workspaceRoot ? "project" : "thread",
+        }
+      : undefined;
   const isDocument =
     relativePath !== null &&
     (binaryPreviewKind({ name: relativePath }) !== null ||
       officePreviewKind({ name: relativePath }) !== null ||
       isWorkspaceFontPreviewPath(relativePath));
   const isHtml = relativePath !== null && !isPdf && isBrowserPreviewFile(relativePath);
+  const [fileSelection, setFileSelection] = useState<{
+    readonly requestId: string;
+    text: string;
+    source: Extract<StairQuote["source"], { kind: "file" }>;
+  } | null>(null);
   const isHostFile =
     attachment !== undefined || (relativePath !== null && isHostPath(relativePath));
   const fileAccess = useFilesystemReadAccess(environmentId, m);
@@ -1455,6 +1540,72 @@ export default function FilePreviewPanel({
   });
   const contentFocusRef = useRef<HTMLDivElement>(null);
   const fileEditorRef = useRef<FileEditor | null>(null);
+  const fileSelectionRegion = useRef<HTMLDivElement>(null);
+  const fileSelectionActions = useRef<HTMLDivElement>(null);
+  const fileSelectionMenu = useRef<HTMLDivElement>(null);
+  const captureSelection = useEffectEvent((root: HTMLDivElement) => {
+    if (
+      !relativePath ||
+      !readingProject ||
+      isHostFile ||
+      isDrawnix ||
+      isPdf ||
+      isDocument ||
+      isMedia ||
+      !file.data
+    )
+      return;
+
+    const editorRoot = root.querySelector("diffs-container")?.shadowRoot;
+    const editor = fileEditorRef.current;
+    const ranges = editorRoot?.activeElement?.hasAttribute("data-content")
+      ? editor?.getViewState().selections
+      : undefined;
+    const range = ranges?.length === 1 ? ranges[0] : undefined;
+    const editorDocument = range ? editor?.getEditState()?.document : undefined;
+    const raw = range && editorDocument?.getText(range);
+    const text = raw?.trim() || captureFileSelection(root, editorRoot);
+    if (!text) {
+      setFileSelection(null);
+      return;
+    }
+    const start =
+      raw && range && editorDocument
+        ? editorDocument.offsetAt(range.start) + raw.length - raw.trimStart().length
+        : undefined;
+    setFileSelection({
+      requestId: randomUUID(),
+      text,
+      source: {
+        kind: "file",
+        relativePath,
+        root: cwd === readingProject.workspaceRoot ? "project" : "thread",
+        workspaceRoot: cwd,
+        threadId: threadRef.threadId,
+        ...(file.data.revision ? { revision: file.data.revision } : {}),
+        locator: { kind: "text", ...textLocation(file.data.contents, text, start) },
+      },
+    });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows text-selection gestures across the renderer's window
+  useEffect(() => {
+    const root = fileSelectionRegion.current;
+    if (!root) return;
+    const observer = observeSelectionActions({
+      element: root,
+      getActionElement: () => fileSelectionActions.current,
+      getActionPopup: () => fileSelectionMenu.current,
+      immediateMultiClick: true,
+      onSelection: () => captureSelection(root),
+      onDismiss: () => setFileSelection(null),
+    });
+    const document = root.ownerDocument;
+    document.addEventListener("selectionchange", observer.selectionChanged);
+    return () => {
+      document.removeEventListener("selectionchange", observer.selectionChanged);
+      observer.dispose();
+    };
+  }, []);
   const focusEditorFromContent = () => {
     const editor = fileEditorRef.current;
     if (!editor || document.activeElement !== contentFocusRef.current) return;
@@ -1607,6 +1758,11 @@ export default function FilePreviewPanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      {readingProject && !attachment && breadcrumbPath === null ? (
+        <div className={cn(FILE_SURFACE_SUBHEADER_CLASS, "empty:hidden")}>
+          <CreateMindmapAction threadRef={threadRef} cwd={cwd} onOpenFile={onOpenFile} />
+        </div>
+      ) : null}
       {breadcrumbPath !== null && breadcrumbTrail !== null ? (
         <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
           <ScrollArea
@@ -1645,7 +1801,10 @@ export default function FilePreviewPanel({
               fileManagerAction={fileManagerAction}
             />
           ) : null}
-          {canToggleRendered && renderedMode ? (
+          {readingProject && !attachment && (isFolder || relativePath === null) ? (
+            <CreateMindmapAction threadRef={threadRef} cwd={cwd} onOpenFile={onOpenFile} />
+          ) : null}
+          {canToggleRendered && renderedMode && !isDrawnix ? (
             <FileSurfaceAction
               label={renderedToggleLabel(renderedMode, rendered, m)}
               pressed={rendered}
@@ -1734,8 +1893,34 @@ export default function FilePreviewPanel({
       ) : null}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div
+          ref={fileSelectionRegion}
           className={cn("min-w-0 flex-1 flex-col overflow-hidden", previewPath ? "flex" : "hidden")}
         >
+          {fileSelection &&
+          fileSelection.source.relativePath === relativePath &&
+          fileSelection.source.workspaceRoot === cwd &&
+          fileSelection.source.threadId === threadRef.threadId &&
+          readingProject &&
+          file.data ? (
+            <div
+              ref={fileSelectionActions}
+              className="flex shrink-0 gap-1 border-b border-border/60 px-3 py-1"
+            >
+              <QuoteActions
+                environmentId={environmentId}
+                menuPopupRef={fileSelectionMenu}
+                onAction={(action) =>
+                  requestSelection(
+                    threadRef,
+                    fileSelection.source,
+                    fileSelection.text,
+                    action,
+                    fileSelection.requestId,
+                  )
+                }
+              />
+            </div>
+          ) : null}
           {mayOpenEditor ? (
             // Panel focus lands here and passes to the editor once it attaches. sr-only keeps the
             // 1px box workspace focus needs, and clips it so clicks in the file never reach it.
@@ -1795,6 +1980,8 @@ export default function FilePreviewPanel({
             />
           ) : relativePath && renderBrowserFile && absolutePath ? (
             <WorkspaceBrowserPreview
+              book={readingBook}
+              bookQuotation={bookQuotation}
               key={absolutePath}
               environmentId={environmentId}
               threadRef={threadRef}
@@ -1827,6 +2014,8 @@ export default function FilePreviewPanel({
             absolutePath &&
             (isDocument || file.readError?.failure === "binary_file") ? (
             <WorkspaceDocumentPreview
+              book={readingBook}
+              bookQuotation={bookQuotation}
               key={`${environmentId}:${absolutePath}`}
               environmentId={environmentId}
               threadRef={threadRef}
@@ -1875,7 +2064,20 @@ export default function FilePreviewPanel({
               <Spinner size="lg" />
             </div>
           ) : relativePath && file.data ? (
-            renderMermaid ? (
+            isDrawnix ? (
+              <Suspense fallback={<FileSurfaceLoading />}>
+                <DrawnixFile
+                  key={JSON.stringify([environmentId, cwd, relativePath])}
+                  target={{ environmentId, cwd, relativePath }}
+                  contents={file.data.contents}
+                  revision={file.data.revision}
+                  canWrite={
+                    canWriteFiles && !isHostFile && !file.data.truncated && !!file.data.revision
+                  }
+                  onPendingChange={onPendingChange}
+                />
+              </Suspense>
+            ) : renderMermaid ? (
               <Suspense fallback={<FileSurfaceLoading />}>
                 <MermaidFilePreview text={file.data.contents} />
               </Suspense>
@@ -1887,6 +2089,7 @@ export default function FilePreviewPanel({
                 relativePath={relativePath}
                 threadRef={threadRef}
                 contents={file.data.contents}
+                revision={file.data.revision}
                 workspaceMutationId={workspaceMutationId}
                 readOnly={file.data.truncated || isHostFile || !canWriteFiles}
                 onPendingChange={onPendingChange}
@@ -1916,6 +2119,7 @@ export default function FilePreviewPanel({
                   relativePath={relativePath}
                   composerDraftTarget={composerDraftTarget}
                   contents={file.data.contents}
+                  revision={file.data.revision}
                   resolvedTheme={resolvedTheme}
                   revealRequestId={revealRequestId}
                   wordWrap={wordWrap}

@@ -1,11 +1,13 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   MessageId,
   type AssistantCitation,
   type ScopedThreadRef,
+  type StairQuoteAction,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { QuoteIcon } from "lucide-react";
+import { EllipsisIcon, QuoteIcon } from "lucide-react";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -20,6 +22,12 @@ import {
 } from "~/lib/selectionActions";
 import { Button } from "../ui/button";
 import { BackgroundThreadContext } from "./backgroundThread";
+import { requestSelection } from "~/stair/selection";
+import { readThreadShell } from "~/state/entities";
+import { projectNoteAppendAllowedAtom } from "~/state/projects";
+import { ensureLocalApi } from "~/localApi";
+import { contextMenuSourceOf } from "~/contextMenuSource";
+import { randomUUID } from "~/lib/utils";
 
 export function AssistantSelectionToolbar({
   viewport,
@@ -31,14 +39,17 @@ export function AssistantSelectionToolbar({
   onCite: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean;
 }) {
   const [selection, setSelection] = useState<{
+    requestId: string;
     citation: AssistantCitation;
     position: SelectionActionPoint;
     sourceAnchor: AssistantCitationSourceAnchor;
+    userMessage: boolean;
   } | null>(null);
-  const toolbarRef = useRef<HTMLButtonElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
   const backgroundThread = use(BackgroundThreadContext);
   const gt = useGT();
+  const canAppend = useAtomValue(projectNoteAppendAllowedAtom(threadRef.environmentId));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and clamps its position inside the window before paint
   useLayoutEffect(() => {
@@ -55,8 +66,9 @@ export function AssistantSelectionToolbar({
     const clear = () => setSelection(null);
     const update = (pointer: SelectionActionPoint | null) => {
       const nativeSelection = window.getSelection();
-      const captured = captureAssistantTextSelection(viewport, nativeSelection);
-      const messageId = captured?.source.dataset.assistantCitationSource;
+      const captured = captureAssistantTextSelection(viewport, nativeSelection, true);
+      const userMessageId = captured?.source.dataset.stairUserCitationSource;
+      const messageId = userMessageId ?? captured?.source.dataset.assistantCitationSource;
       if (!captured || !messageId) {
         clear();
         return;
@@ -124,7 +136,9 @@ export function AssistantSelectionToolbar({
             pointer.y <= line.bottom + 8,
         );
       setSelection({
+        requestId: randomUUID(),
         sourceAnchor: { source: captured.source, range: captured.range, viewport },
+        userMessage: userMessageId !== undefined,
         citation: {
           version: 1,
           ...threadRef,
@@ -163,10 +177,11 @@ export function AssistantSelectionToolbar({
       ) {
         return;
       }
-      if (toolbar.disabled) return;
+      const first = toolbar.querySelector<HTMLButtonElement>("button:not(:disabled)");
+      if (!first) return;
       event.preventDefault();
       event.stopPropagation();
-      toolbar.focus({ preventScroll: true });
+      first.focus({ preventScroll: true });
     };
     // Tab belongs to the foreground chat; a background timeline only follows its selection.
     if (!backgroundThread) document.addEventListener("keydown", focusActions, true);
@@ -191,18 +206,37 @@ export function AssistantSelectionToolbar({
     dismiss();
     return true;
   };
+  const keepQuotation = (action: StairQuoteAction) => {
+    if (tooLong) return;
+    requestSelection(
+      threadRef,
+      {
+        kind: "chat",
+        ...(selection.userMessage ? { role: "user" as const } : {}),
+        threadId: threadRef.threadId,
+        messageId: selection.citation.messageId,
+        title: (readThreadShell(threadRef)?.title ?? "").slice(0, 200),
+        selector: {
+          start: selection.citation.start,
+          end: selection.citation.end,
+          prefix: selection.citation.prefix,
+          suffix: selection.citation.suffix,
+        },
+      },
+      selection.citation.text,
+      action,
+      selection.requestId,
+    );
+    dismiss();
+  };
   return createPortal(
-    <Button
+    <div
       ref={toolbarRef}
-      type="button"
-      size="xs"
-      variant="glass"
-      disabled={tooLong}
-      aria-label={tooLong ? gt("Selection is too long to cite") : gt("Cite selection in composer")}
-      className="fixed z-50 max-w-[calc(100vw-1rem)]"
+      role="toolbar"
+      aria-label={gt("Selected text")}
+      className="fixed z-50 flex max-w-[calc(100vw-1rem)] flex-wrap gap-1"
       style={{ left: selection.position.x, top: selection.position.y }}
       onPointerDown={(event) => event.preventDefault()}
-      onClick={cite}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === "Escape" && !event.nativeEvent.isComposing) {
@@ -211,11 +245,66 @@ export function AssistantSelectionToolbar({
         }
       }}
     >
-      <QuoteIcon aria-hidden="true" className="size-3.5" />
-      {tooLong
-        ? gt("Shorten selection")
-        : gt("Cite", { $context: "verb, button that quotes the selected text" })}
-    </Button>,
+      <Button
+        type="button"
+        size="xs"
+        variant="glass"
+        disabled={tooLong}
+        aria-label={
+          tooLong
+            ? gt("Selection is too long to cite")
+            : selection.userMessage
+              ? gt("Add Chat")
+              : gt("Cite selection in composer")
+        }
+        onClick={() => (selection.userMessage ? keepQuotation("chat") : cite())}
+      >
+        <QuoteIcon aria-hidden="true" className="size-3.5" />
+        {tooLong
+          ? gt("Shorten selection")
+          : selection.userMessage
+            ? gt("Add Chat")
+            : gt("Cite", { $context: "verb, button that quotes the selected text" })}
+      </Button>
+      {canAppend ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="glass"
+          disabled={tooLong}
+          onClick={() => keepQuotation("note")}
+        >
+          {gt("Add Note")}
+        </Button>
+      ) : null}
+      <Button
+        type="button"
+        size="icon-xs"
+        variant="glass"
+        disabled={tooLong}
+        aria-label={gt("More quotation actions")}
+        onClick={(event) => {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          void ensureLocalApi()
+            .contextMenu.show(
+              [
+                { id: "choose-chat", label: gt("Add to another chat…") },
+                { id: "new-chat", label: gt("New Chat") },
+                ...(canAppend
+                  ? [{ id: "choose-note" as const, label: gt("Choose note file…") }]
+                  : []),
+              ],
+              { x: bounds.left, y: bounds.bottom },
+              contextMenuSourceOf(event),
+            )
+            .then((action) => {
+              if (action) keepQuotation(action);
+            });
+        }}
+      >
+        <EllipsisIcon aria-hidden="true" />
+      </Button>
+    </div>,
     document.body,
   );
 }

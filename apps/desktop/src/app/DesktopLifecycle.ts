@@ -232,7 +232,10 @@ export const make = DesktopLifecycle.of({
         return;
       }
       // Startup already acted on the app link that launched it; passing it on replays it.
-      const appLinkPrefix = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}:`;
+      const linkScheme =
+        environment.branding.linkScheme ??
+        ElectronProtocol.getDesktopScheme(environment.isDevelopment);
+      const appLinkPrefix = `${linkScheme}:`;
       const args = yield* HostProcess.Arguments;
       yield* electronApp.relaunch({
         execPath: yield* HostProcess.ExecutablePath,

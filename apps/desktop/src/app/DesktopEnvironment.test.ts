@@ -38,6 +38,19 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
+  it.effect("uses a separate profile and server state for the installed macOS app", () =>
+    Effect.gen(function* () {
+      const environment = yield* makeEnvironment({ isPackaged: true });
+
+      assert.equal(environment.displayName, "t stair");
+      assert.equal(
+        environment.appDataDirectory,
+        "/Users/alice/Library/Application Support/t stair",
+      );
+      assert.equal(environment.stateDir, "/Users/alice/.t-stair/userdata");
+    }),
+  );
+
   it.effect("uses the packaged Windows server sidecar as the backend root", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment({
@@ -63,7 +76,7 @@ describe("DesktopEnvironment", () => {
   it.effect("keeps implicit development state separate from production state", () =>
     Effect.gen(function* () {
       const development = yield* makeEnvironment(
-        {},
+        { isPackaged: true },
         { VITE_DEV_SERVER_URL: "http://localhost:5173" },
       );
       const production = yield* makeEnvironment();

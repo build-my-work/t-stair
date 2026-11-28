@@ -292,6 +292,9 @@ import {
   OrchestrationV2ThreadLaunchError,
 } from "./orchestrationV2.ts";
 import {
+  MindmapFileError,
+  ProjectCreateMindmapInput,
+  ProjectCreateMindmapResult,
   ProjectCreateNewInput,
   ProjectCreateNewResult,
   ProjectCreateFromThreadInput,
@@ -311,6 +314,7 @@ import {
   ProjectSearchEntriesError,
   ProjectSearchEntriesInput,
   ProjectSearchEntriesResult,
+  ProjectWatchDrawnixInput,
   ProjectWriteFileError,
   ProjectWriteFileInput,
   ProjectWriteFileResult,
@@ -489,14 +493,26 @@ import {
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
+import { ProjectAppendNoteError, ProjectAppendNoteInput } from "./stairQuote.ts";
+import {
+  StairBook,
+  StairReaderError,
+  StairReaderMutation,
+  StairReaderState,
+} from "./stairReader.ts";
 
 export const WS_METHODS = {
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
+  projectsWatchDrawnix: "projects.watchDrawnix",
   projectsSearchContents: "projects.searchContents",
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
+  projectsCreateMindmap: "projects.createMindmap",
+  projectsAppendNote: "projects.appendNote",
+  projectsReadBook: "projects.readBook",
+  projectsUpdateBook: "projects.updateBook",
   projectsMutate: "projects.mutate",
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
@@ -1673,10 +1689,41 @@ const WsProjectsReadFileRpc = Rpc.make(WS_METHODS.projectsReadFile, {
   error: Schema.Union([ProjectReadFileError, EnvironmentAuthorizationError]),
 });
 
+const WsProjectsWatchDrawnixRpc = Rpc.make(WS_METHODS.projectsWatchDrawnix, {
+  payload: ProjectWatchDrawnixInput,
+  success: Schema.String,
+  error: Schema.Union([ProjectReadFileError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
 const WsProjectsWriteFileRpc = Rpc.make(WS_METHODS.projectsWriteFile, {
   payload: ProjectWriteFileInput,
   success: ProjectWriteFileResult,
   error: Schema.Union([ProjectWriteFileError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsCreateMindmapRpc = Rpc.make(WS_METHODS.projectsCreateMindmap, {
+  payload: ProjectCreateMindmapInput,
+  success: ProjectCreateMindmapResult,
+  error: Schema.Union([MindmapFileError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsAppendNoteRpc = Rpc.make(WS_METHODS.projectsAppendNote, {
+  payload: ProjectAppendNoteInput,
+  success: ProjectWriteFileResult,
+  error: Schema.Union([ProjectAppendNoteError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsReadBookRpc = Rpc.make(WS_METHODS.projectsReadBook, {
+  payload: StairBook,
+  success: StairReaderState,
+  error: Schema.Union([StairReaderError, EnvironmentAuthorizationError]),
+});
+
+const WsProjectsUpdateBookRpc = Rpc.make(WS_METHODS.projectsUpdateBook, {
+  payload: StairReaderMutation,
+  success: Schema.Void,
+  error: Schema.Union([StairReaderError, EnvironmentAuthorizationError]),
 });
 
 const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
@@ -2653,12 +2700,17 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsListEntriesRpc,
   WsProjectsListIgnoredFilesRpc,
   WsProjectsReadFileRpc,
+  WsProjectsWatchDrawnixRpc,
   WsProjectsSearchContentsRpc,
   WsProjectsSearchEntriesRpc,
   WsProjectsEnsureScratchRpc,
   WsProjectsCreateNewRpc,
   WsProjectsCreateFromThreadRpc,
   WsProjectsWriteFileRpc,
+  WsProjectsCreateMindmapRpc,
+  WsProjectsAppendNoteRpc,
+  WsProjectsReadBookRpc,
+  WsProjectsUpdateBookRpc,
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,

@@ -82,6 +82,7 @@ export type AssetUrlState =
       readonly sourcePath?: string;
       readonly imageDimensions?: AssetImageDimensions;
       readonly fileRevision?: string;
+      readonly contentFingerprint?: string;
     };
 
 export const MISSING_FILE_ACCESS_MESSAGE =
@@ -128,6 +129,9 @@ export function assetUrlStateFromResult(
       ? { imageDimensions: result.value.imageDimensions }
       : {}),
     ...(result.value.fileRevision !== undefined ? { fileRevision: result.value.fileRevision } : {}),
+    ...(result.value.contentFingerprint !== undefined
+      ? { contentFingerprint: result.value.contentFingerprint }
+      : {}),
   };
 }
 
@@ -159,6 +163,8 @@ function keepUnchangedFile(
     next._tag !== "Success" ||
     next.value.fileRevision === undefined ||
     next.value.fileRevision !== shown.value.fileRevision ||
+    (next.value.contentFingerprint !== undefined &&
+      next.value.contentFingerprint !== shown.value.contentFingerprint) ||
     shown.value.expiresAt - now <= KEEP_URL_MIN_LIFE_MS
   ) {
     return next;

@@ -22,6 +22,7 @@ import { randomUUID } from "./utils";
 declare module "@tanstack/react-router" {
   interface HistoryState {
     assistantCitationActivation?: string;
+    stairUserCitation?: true;
   }
 }
 
@@ -79,10 +80,14 @@ export function assistantCitationRoute(citation: AssistantCitation, sourceThread
 export function assistantCitationNavigation(
   citation: AssistantCitation,
   sourceThread: SourceThread,
+  userMessage = false,
 ) {
   return {
     ...assistantCitationRoute(citation, sourceThread),
-    state: { assistantCitationActivation: randomUUID() },
+    state: {
+      assistantCitationActivation: randomUUID(),
+      ...(userMessage ? { stairUserCitation: true as const } : {}),
+    },
   };
 }
 

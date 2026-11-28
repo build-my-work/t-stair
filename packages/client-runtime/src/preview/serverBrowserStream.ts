@@ -2,8 +2,10 @@
 import { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts";
 import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+  isStairWebSelection,
   type PreviewStreamHostSetup,
   type PreviewViewportSetting,
+  type StairWebSelection,
 } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
@@ -107,6 +109,8 @@ export type PreviewStreamInput =
   | { readonly type: "history"; readonly delta: -1 | 1 }
   | { readonly type: "reload"; readonly ignoreCache?: boolean }
   | { readonly type: "stopLoading" }
+  | { readonly type: "offerQuotation"; readonly id: string; readonly x: number; readonly y: number }
+  | { readonly type: "takeQuotation"; readonly id: string }
   | { readonly type: "probe"; readonly x: number; readonly y: number }
   | { readonly type: "selectMenu"; readonly id: string; readonly index: number };
 
@@ -228,6 +232,8 @@ export interface PreviewStreamEvents {
   readonly onPointer?: (pointer: PreviewStreamPointer) => void;
   readonly onControl?: (control: PreviewStreamControl) => void;
   readonly onClipboard?: (text: string) => void;
+  readonly onQuotationOffer?: (id: string, available: boolean) => void;
+  readonly onQuotation?: (id: string, selection: StairWebSelection | null) => void;
   readonly onDownload?: (download: PreviewStreamDownload) => void;
   readonly onPopup?: (tabId: string) => void;
   readonly onFileChooser?: (chooser: PreviewStreamFileChooser | null) => void;
@@ -328,6 +334,8 @@ export function createPreviewStreamClient(
         tabId,
         options,
         selectedIndex,
+        selection,
+        available,
       } = message as Record<string, unknown>;
       if (
         type === "fileChooser" &&
@@ -372,6 +380,18 @@ export function createPreviewStreamClient(
         events.onPopup?.(tabId);
       } else if (type === "clipboard" && typeof text === "string") {
         events.onClipboard?.(text);
+      } else if (
+        type === "quotationOffer" &&
+        typeof id === "string" &&
+        typeof available === "boolean"
+      ) {
+        events.onQuotationOffer?.(id, available);
+      } else if (
+        type === "quotation" &&
+        typeof id === "string" &&
+        (selection === null || isStairWebSelection(selection))
+      ) {
+        events.onQuotation?.(id, selection);
       } else if (
         type === "download" &&
         typeof id === "string" &&

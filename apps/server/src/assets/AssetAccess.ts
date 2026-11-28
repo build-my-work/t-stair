@@ -64,6 +64,7 @@ import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { extractIcnsPng } from "./icns.ts";
 import {
+  mediaFileContentFingerprint,
   mediaFileRevision,
   openMediaFile,
   readMediaFileHeader,
@@ -80,6 +81,8 @@ const PROJECT_FAVICON_TOKEN_BUCKET_MS = 30 * 60 * 1000;
 const HTML_ATTACHMENT_TOKEN_BUCKET_MS = 30 * 60 * 1000;
 const PROJECT_FAVICON_VERSION_PREFIX = "v";
 const PROJECT_FAVICON_ICNS_MIN_SIZE = 96;
+// PDF and EPUB previews both limit their input to 50 MiB.
+const BOOK_PREVIEW_MAX_BYTES = 50n * 1024n * 1024n;
 const INLINE_VIDEO_MIME_TYPE_PATTERN = /^video\/[\w!#$&^.+-]+$/i;
 // Use server-assigned attachment extensions, never client MIME types.
 const INLINE_PREVIEW_MIME_TYPES: Record<string, string> = {
@@ -154,6 +157,7 @@ const AssetClaimsSchema = Schema.Union([
     download: Schema.optionalKey(Schema.Boolean),
     device: Schema.String,
     inode: Schema.String,
+    fileRevision: Schema.optionalKey(Schema.String),
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -460,20 +464,31 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
       return yield* new AssetPreviewTypeValidationError({ resource: input.resource });
     }
     const wantsDimensions = HEADER_IMAGE_EXTENSIONS.has(path.extname(canonicalFile).toLowerCase());
+    const wantsFingerprint =
+      !download &&
+      (input.resource._tag === "media-file" || input.resource._tag === "draft-workspace-file") &&
+      input.resource.includeContentFingerprint === true &&
+      /\.(pdf|epub)$/i.test(canonicalFile);
     const opened = yield* openMediaFile(canonicalFile).pipe(
-      Effect.flatMap((file) =>
-        file === null
-          ? Effect.succeed(null)
-          : Effect.map(
-              wantsDimensions
-                ? readImageDimensionsFromOpenFile(canonicalFile, file)
-                : Effect.succeed(null),
-              (dimensions) => ({
-                identity: { device: file.info.dev.toString(), inode: file.info.ino.toString() },
-                fileRevision: mediaFileRevision(file.info),
-                dimensions,
-              }),
-            ),
+      Effect.flatMap(
+        Effect.fnUntraced(function* (file) {
+          if (file === null) return null;
+          const dimensions = wantsDimensions
+            ? yield* readImageDimensionsFromOpenFile(canonicalFile, file)
+            : null;
+          const contentFingerprint =
+            wantsFingerprint && file.info.size <= BOOK_PREVIEW_MAX_BYTES
+              ? yield* mediaFileContentFingerprint(canonicalFile, file).pipe(
+                  Effect.orElseSucceed(() => undefined),
+                )
+              : undefined;
+          return {
+            identity: { device: file.info.dev.toString(), inode: file.info.ino.toString() },
+            fileRevision: mediaFileRevision(file.info),
+            contentFingerprint,
+            dimensions,
+          };
+        }),
       ),
       Effect.scoped,
       Effect.mapError(
@@ -493,10 +508,12 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
         filePath: canonicalFile,
         ...(download ? { download: true } : {}),
         ...opened.identity,
+        ...(opened.contentFingerprint ? { fileRevision: opened.fileRevision } : {}),
         expiresAt: input.expiresAt,
       },
       fileName: path.basename(canonicalFile),
       fileRevision: opened.fileRevision,
+      contentFingerprint: opened.contentFingerprint,
       imageDimensions: opened.dimensions,
     };
   },
@@ -592,6 +609,7 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
         fileName: path.basename(resolved.relativePath),
         imageDimensions,
         fileRevision: undefined,
+        contentFingerprint: undefined,
       };
     }
     const revisions = yield* WorkspacePreviewRevisions.WorkspacePreviewRevisions;
@@ -610,6 +628,7 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
         workspaceRoot: canonicalWorkspaceRoot,
         entryRelativePath: resolved.relativePath,
       }),
+      contentFingerprint: undefined,
     };
   },
 );
@@ -630,6 +649,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   let sourcePath: string | undefined;
   let imageDimensions: ImageDimensions | null = null;
   let fileRevision: string | undefined;
+  let contentFingerprint: string | undefined;
 
   switch (input.resource._tag) {
     case "media-file": {
@@ -661,6 +681,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       fileName = finalized.fileName;
       imageDimensions = finalized.imageDimensions;
       fileRevision = finalized.fileRevision;
+      contentFingerprint = finalized.contentFingerprint;
       break;
     }
     case "workspace-file": {
@@ -688,6 +709,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       fileName = finalized.fileName;
       imageDimensions = finalized.imageDimensions;
       fileRevision = finalized.fileRevision;
+      contentFingerprint = finalized.contentFingerprint;
       break;
     }
     case "draft-workspace-file": {
@@ -707,6 +729,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
         fileName = finalized.fileName;
         imageDimensions = finalized.imageDimensions;
         fileRevision = finalized.fileRevision;
+        contentFingerprint = finalized.contentFingerprint;
         break;
       }
       const workspaceRoot = yield* workspacePaths.normalizeWorkspaceRoot(draftWorkspaceRoot).pipe(
@@ -728,6 +751,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       fileName = finalized.fileName;
       imageDimensions = finalized.imageDimensions;
       fileRevision = finalized.fileRevision;
+      contentFingerprint = finalized.contentFingerprint;
       break;
     }
     case "attachment": {
@@ -976,6 +1000,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     ...(sourcePath !== undefined ? { sourcePath } : {}),
     ...(imageDimensions !== null ? { imageDimensions } : {}),
     ...(fileRevision !== undefined ? { fileRevision } : {}),
+    ...(contentFingerprint !== undefined ? { contentFingerprint } : {}),
   };
 });
 
@@ -1118,6 +1143,8 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       ),
       Effect.orElseSucceed(() => null),
     );
+    if (file && claims.fileRevision && mediaFileRevision(file.info) !== claims.fileRevision)
+      return null;
     return file
       ? ({
           kind: "file",

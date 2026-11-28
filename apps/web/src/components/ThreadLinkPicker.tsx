@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { CheckIcon, MessageSquareIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
@@ -11,16 +11,17 @@ import { Command, CommandInput, CommandItem, CommandList } from "./ui/command";
 
 type ThreadShell = ReturnType<typeof useVisibleThreadShells>[number];
 
-/** Search over an environment's unarchived threads, to link one to a pull request or an issue. */
 export function ThreadLinkPicker({
   environmentId,
+  projectId,
   pending,
   isLinked,
   onSelect,
 }: {
   environmentId: EnvironmentId;
+  projectId?: ProjectId;
   pending: boolean;
-  isLinked: (thread: ThreadShell) => boolean;
+  isLinked?: (thread: ThreadShell) => boolean;
   onSelect: (threadId: ThreadId) => void;
 }) {
   const gt = useGT();
@@ -28,7 +29,10 @@ export function ThreadLinkPicker({
   const projects = useProjects();
   const [query, setQuery] = useState("");
   // Mounts older settled threads matching the query, which shells may leave out.
-  useThreadSearch([environmentId], query, { titlesOnly: true });
+  useThreadSearch([environmentId], query, {
+    titlesOnly: true,
+    ...(projectId === undefined ? {} : { projectIds: [projectId] }),
+  });
   const projectNames = new Map(
     projects
       .filter((project) => project.environmentId === environmentId)
@@ -40,12 +44,22 @@ export function ThreadLinkPicker({
       (thread) =>
         thread.environmentId === environmentId &&
         thread.archivedAt === null &&
-        matches(`${thread.title} ${projectNames.get(thread.projectId) ?? ""}`),
+        (projectId === undefined || thread.projectId === projectId) &&
+        matches(
+          projectId === undefined
+            ? `${thread.title} ${projectNames.get(thread.projectId) ?? ""}`
+            : thread.title,
+        ),
     )
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   return (
     <Command mode="none" value={query} onValueChange={setQuery} aria-label={gt("Choose a thread")}>
-      <CommandInput placeholder={gt("Search threads or projects...")} disabled={pending} />
+      <CommandInput
+        placeholder={
+          projectId === undefined ? gt("Search threads or projects...") : gt("Search threads")
+        }
+        disabled={pending}
+      />
       <CommandList className="max-h-80 overflow-y-auto">
         {candidates.length === 0 ? (
           <div className="px-3 py-6 text-center text-sm text-muted-foreground">
@@ -53,7 +67,7 @@ export function ThreadLinkPicker({
           </div>
         ) : (
           candidates.map((thread) => {
-            const linked = isLinked(thread);
+            const linked = isLinked?.(thread) ?? false;
             return (
               <CommandItem
                 key={thread.id}
@@ -64,9 +78,11 @@ export function ThreadLinkPicker({
                 <MessageSquareIcon aria-hidden className="size-4 shrink-0" />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate">{thread.title || gt("Untitled thread")}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {projectNames.get(thread.projectId)}
-                  </span>
+                  {projectId === undefined ? (
+                    <span className="truncate text-xs text-muted-foreground">
+                      {projectNames.get(thread.projectId)}
+                    </span>
+                  ) : null}
                 </span>
                 {linked ? (
                   <>

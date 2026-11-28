@@ -6,6 +6,7 @@ import {
   type ProjectListEntriesResult,
   ProjectReadFileError,
   type ProjectReadFileResult,
+  type ProjectWriteFileResult,
   T3_PROJECT_FILE_NAME,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -79,6 +80,7 @@ export function getProjectFileQueryAtom(
       cwd,
       relativePath: relativePath ?? EMPTY_PROJECT_FILE_PATH,
       ...(relativePath === T3_PROJECT_FILE_NAME ? { allowMissing: true } : {}),
+      ...(/\.(md|markdown|drawnix)$/i.test(relativePath ?? "") ? { includeRevision: true } : {}),
     },
   });
 }
@@ -88,18 +90,28 @@ export function setProjectFileQueryData(
   cwd: string,
   relativePath: string,
   contents: string,
+  baseRevision?: string,
+  drawnixBaseContents?: string,
 ): void {
   const atom = optimisticFileAtom(environmentId, cwd, relativePath);
+  const current = appAtomRegistry.get(atom);
+  const revision = current?.data.revision ?? baseRevision;
+  const drawnixBase =
+    current?.saved === false
+      ? (current.drawnixBaseContents ?? drawnixBaseContents)
+      : drawnixBaseContents;
   if (!unsavedFileMounts.has(atom)) {
     unsavedFileMounts.set(atom, appAtomRegistry.mount(atom));
   }
   appAtomRegistry.set(atom, {
     saved: false,
+    ...(drawnixBase === undefined ? {} : { drawnixBaseContents: drawnixBase }),
     data: {
       relativePath,
       contents,
       byteLength: new TextEncoder().encode(contents).byteLength,
       truncated: false,
+      ...(revision === undefined ? {} : { revision }),
     },
   });
 }
@@ -138,14 +150,37 @@ export function confirmProjectFileQueryData(
   cwd: string,
   relativePath: string,
   contents: string,
+  written?: ProjectWriteFileResult,
 ): boolean {
   const atom = optimisticFileAtom(environmentId, cwd, relativePath);
   const optimisticFile = appAtomRegistry.get(atom);
-  if (optimisticFile?.data.contents !== contents) return false;
+  if (!optimisticFile || optimisticFile.saved) return false;
+  const data =
+    written?.revision === undefined
+      ? optimisticFile.data
+      : { ...optimisticFile.data, revision: written.revision };
+  if (data.contents !== contents) {
+    // Edits made during the write still descend from the submitted local canvas.
+    appAtomRegistry.set(atom, {
+      ...optimisticFile,
+      data,
+      ...(optimisticFile.drawnixBaseContents === undefined
+        ? {}
+        : { drawnixBaseContents: contents }),
+    });
+    return false;
+  }
 
   const queryAtom = getProjectFileQueryAtom(environmentId, cwd, relativePath);
   appAtomRegistry.set(atom, {
-    ...optimisticFile,
+    data:
+      written?.mergedContents === undefined
+        ? data
+        : {
+            ...data,
+            contents: written.mergedContents,
+            byteLength: new TextEncoder().encode(written.mergedContents).byteLength,
+          },
     saved: true,
     confirmingQuery: queryAtom,
   });

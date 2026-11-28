@@ -1,19 +1,26 @@
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   AuthPreviewOperateScope,
+  isDesktopBrowserQuote,
+  type DesktopBrowserQuote,
   type DesktopPreviewBridge,
   type DesktopPreviewOpenLinkEvent,
   type EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
+  type ProjectId,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { type ComponentProps, useState } from "react";
+import { msg } from "gt-react";
 
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
 import { isElectron } from "~/env";
+import { toastManager } from "~/components/ui/toast";
 import { useClientSettingsHydrated } from "~/hooks/useSettings";
+import { m } from "~/i18n/messages";
 import { useDesktopHostedPreviewSessions } from "~/components/preview/usePreviewSession";
 import {
   readActivePreviewSessions,
@@ -24,10 +31,12 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { previewEnvironment } from "~/state/preview";
 import { readPreviewTunnelUrl } from "~/state/previewTunnel";
 import { useEnvironmentScope } from "~/state/session";
+import { readSelectionProject, requestSelection } from "~/stair/selection";
 
 import { readPreviewAnnotationTheme } from "./annotationTheme";
 import { useBrowserDefaults } from "./browserDefaults";
 import { useBrowserPointerStore } from "./browserPointerStore";
+import { useBrowserSurfaceStore } from "./browserSurfaceStore";
 import { HostedBrowserWebview } from "./HostedBrowserWebview";
 import { openUrlInPreview } from "./openFileInPreview";
 import { rendersServerTabNatively } from "./previewRuntime";
@@ -114,12 +123,59 @@ function openLinkInPreview({ tabId, url, background }: DesktopPreviewOpenLinkEve
 export function startElectronBrowserHost(): () => void {
   const preview = window.desktopBridge?.preview;
   if (!preview) return () => {};
+  let captured: {
+    event: DesktopBrowserQuote;
+    projectId: ProjectId;
+    threadRef: ScopedThreadRef;
+  } | null = null;
   const disposers = [
     startAnnotationThemeSync(preview),
     preview.onPointerEvent((event) => {
       useBrowserPointerStore.getState().apply(event);
     }),
     preview.onOpenLink(openLinkInPreview),
+    preview.onBrowserQuote?.((event) => {
+      if (!isDesktopBrowserQuote(event)) return;
+      const source = hostedBrowserSessions(
+        readActivePreviewSessions(),
+        appAtomRegistry.get(primaryEnvironmentIdAtom),
+      ).find((session) => session.runtimeTabId === event.tabId);
+      const visible = useBrowserSurfaceStore.getState().byTabId[event.tabId]?.visible;
+      const project =
+        source && (visible || source.pictureInPicture)
+          ? readSelectionProject(source.threadRef)
+          : null;
+      if (event.action === "capture") {
+        captured =
+          project && source ? { event, projectId: project.id, threadRef: source.threadRef } : null;
+        return;
+      }
+      const original = captured?.event.requestId === event.requestId ? captured : null;
+      if (original) captured = null;
+      if (
+        event.action === "expired" ||
+        !original ||
+        !source ||
+        original.event.tabId !== event.tabId ||
+        original.threadRef.environmentId !== source.threadRef.environmentId ||
+        original.threadRef.threadId !== source.threadRef.threadId ||
+        project?.id !== original.projectId
+      ) {
+        toastManager.add({
+          type: "error",
+          title: m(msg("That browser is no longer available to import from.")),
+          description: original?.event.text ?? event.text,
+        });
+        return;
+      }
+      requestSelection(
+        original.threadRef,
+        original.event.source,
+        original.event.text,
+        event.action,
+        event.requestId,
+      );
+    }) ?? (() => {}),
     preview.onTunnelAccessRequest(({ requestId, environmentId }) => {
       void readPreviewTunnelUrl(environmentId).then((url) =>
         preview.resolveTunnelAccess(requestId, url),

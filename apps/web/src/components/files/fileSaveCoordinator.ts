@@ -6,7 +6,7 @@ export interface FileSaveCoordinatorOptions<A, E> {
   readonly persist: (contents: string) => Promise<AtomCommandResult<A, E>>;
   readonly onPendingChange: (pending: boolean) => void;
   /** Return false when another editor has newer unsaved contents. */
-  readonly onConfirmed: (contents: string) => boolean | void;
+  readonly onConfirmed: (contents: string, result: A) => boolean | void;
   /** Called when a write pass ends with nothing further scheduled. */
   readonly onSettled?: () => void;
 }
@@ -20,6 +20,7 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
   private saving = false;
   private disposed = false;
   private flushing = false;
+  private readonly flushWaiters: Array<(saved: boolean) => void> = [];
 
   constructor(private readonly options: FileSaveCoordinatorOptions<A, E>) {}
 
@@ -42,6 +43,22 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
     this.clearTimer();
     this.flushing = true;
     void this.persistLatest();
+  }
+
+  flushPending(): Promise<boolean> {
+    return new Promise((resolve) => {
+      this.flushWaiters.push(resolve);
+      this.flush();
+    });
+  }
+
+  discard(contents: string): boolean {
+    if (this.saving || this.unconfirmedContents !== contents) return false;
+    this.clearTimer();
+    this.confirmedRevision = this.latestRevision;
+    this.options.onPendingChange(false);
+    this.settle();
+    return true;
   }
 
   dispose(): void {
@@ -79,7 +96,7 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
     let confirmed = false;
     if (succeeded) {
       this.confirmedRevision = revision;
-      confirmed = this.options.onConfirmed(contents) !== false;
+      confirmed = this.options.onConfirmed(contents, result.value) !== false;
     }
 
     this.saving = false;
@@ -102,6 +119,8 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
 
   private settle(): void {
     this.flushing = false;
+    const saved = this.unconfirmedContents === null;
+    for (const waiter of this.flushWaiters.splice(0)) waiter(saved);
     this.options.onSettled?.();
   }
 }

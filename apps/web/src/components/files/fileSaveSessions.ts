@@ -1,4 +1,14 @@
-import { AuthFilesystemWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthFilesystemWriteScope,
+  type EnvironmentId,
+  type ProjectWriteFileResult,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
+import { ensureLocalApi } from "~/localApi";
+import { toastManager } from "~/components/ui/toast";
 import { type AtomCommandResult, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { useEffect } from "react";
 
@@ -8,8 +18,11 @@ import { environmentSession, readEnvironmentScope, sessionHasScope } from "~/sta
 
 import { FileSaveCoordinator } from "./fileSaveCoordinator";
 import {
+  clearProjectFileQueryData,
   confirmProjectFileQueryData,
+  getProjectFileQueryAtom,
   getUnsavedProjectFileQueryData,
+  optimisticFileAtom,
 } from "./projectFilesQueryState";
 
 export interface FileSaveTarget {
@@ -28,13 +41,17 @@ export interface FileSaveSessionDeps {
   readonly persist: (
     target: FileSaveTarget,
     contents: string,
-  ) => Promise<AtomCommandResult<unknown, unknown>>;
-  readonly confirm: (target: FileSaveTarget, contents: string) => boolean;
+  ) => Promise<AtomCommandResult<ProjectWriteFileResult, unknown>>;
+  readonly confirm: (
+    target: FileSaveTarget,
+    contents: string,
+    result: ProjectWriteFileResult,
+  ) => boolean;
   readonly readUnsaved: (target: FileSaveTarget) => string | null;
 }
 
 interface FileSaveSession {
-  readonly coordinator: FileSaveCoordinator;
+  readonly coordinator: FileSaveCoordinator<ProjectWriteFileResult>;
   /** Lease count per listener; surfaces may share one listener. */
   readonly listeners: Map<FilePendingListener, number>;
   readonly unsubscribeWritable: () => void;
@@ -52,7 +69,7 @@ interface FileSaveSession {
 export function createFileSaveSessions(deps: FileSaveSessionDeps) {
   const sessions = new Map<string, FileSaveSession>();
 
-  const recover = (target: FileSaveTarget, coordinator: FileSaveCoordinator) => {
+  const recover = (target: FileSaveTarget, coordinator: FileSaveSession["coordinator"]) => {
     if (!deps.canPersist(target)) return;
     const unsaved = deps.readUnsaved(target);
     if (unsaved !== null) coordinator.change(unsaved);
@@ -60,7 +77,7 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
 
   const create = (key: string, target: FileSaveTarget): FileSaveSession => {
     const listeners = new Map<FilePendingListener, number>();
-    const coordinator: FileSaveCoordinator = new FileSaveCoordinator({
+    const coordinator: FileSaveSession["coordinator"] = new FileSaveCoordinator({
       debounceMs: deps.debounceMs,
       canPersist: () => deps.canPersist(target),
       // The last surface's listeners outlive it: a flush that settles after
@@ -69,7 +86,7 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
         for (const listener of listeners.keys()) listener(target.relativePath, pending);
       },
       persist: (contents) => deps.persist(target, contents),
-      onConfirmed: (contents) => deps.confirm(target, contents),
+      onConfirmed: (contents, result) => deps.confirm(target, contents, result),
       onSettled: () => {
         if (!session.flushingOnRelease) return;
         session.flushingOnRelease = false;
@@ -129,6 +146,18 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
       const session = sessions.get(fileSaveKey(target));
       if (session && session.leases > 0) session.coordinator.change(contents);
     },
+    flushPending(target: FileSaveTarget): Promise<boolean> {
+      return (
+        sessions.get(fileSaveKey(target))?.coordinator.flushPending() ??
+        Promise.resolve(deps.readUnsaved(target) === null)
+      );
+    },
+    discard(target: FileSaveTarget, contents: string): boolean {
+      const session = sessions.get(fileSaveKey(target));
+      return session
+        ? session.coordinator.discard(contents)
+        : deps.readUnsaved(target) === contents;
+    },
   };
 }
 
@@ -150,13 +179,83 @@ const fileSaveSessions = createFileSaveSessions({
       },
     );
   },
-  persist: ({ environmentId, cwd, relativePath }, contents) =>
-    runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, {
+  persist: async ({ environmentId, cwd, relativePath }, contents) => {
+    const draft = appAtomRegistry.get(optimisticFileAtom(environmentId, cwd, relativePath));
+    const expectedRevision = draft?.saved === false ? draft.data.revision : undefined;
+    const drawnixBaseContents = draft?.saved === false ? draft.drawnixBaseContents : undefined;
+    const result = await runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, {
       environmentId,
-      input: { cwd, relativePath, contents },
-    }),
-  confirm: ({ environmentId, cwd, relativePath }, contents) =>
-    confirmProjectFileQueryData(environmentId, cwd, relativePath, contents),
+      input: {
+        cwd,
+        relativePath,
+        contents,
+        ...(expectedRevision ? { expectedRevision } : {}),
+        ...(drawnixBaseContents === undefined ? {} : { drawnixBaseContents }),
+      },
+    });
+    if (result._tag === "Failure" && expectedRevision !== undefined) {
+      const failure = Option.getOrUndefined(Cause.findErrorOption(result.cause));
+      const revisionConflict =
+        failure &&
+        typeof failure === "object" &&
+        "failure" in failure &&
+        failure.failure === "revision_conflict";
+      const toastId = toastManager.add({
+        type: "error",
+        title: revisionConflict
+          ? m(msg("The file changed on disk. Your unsaved edits are still open."))
+          : m(msg("Could not save file")),
+        description: relativePath,
+        ...(revisionConflict
+          ? {
+              data: {
+                secondaryActionProps: {
+                  children: m(msg("Discard changes")),
+                  onClick: async () => {
+                    const draft = getUnsavedProjectFileQueryData(environmentId, cwd, relativePath);
+                    if (
+                      !draft ||
+                      !(await ensureLocalApi().dialogs.confirm(m(msg("Discard pending changes")), {
+                        variant: "destructive",
+                      }))
+                    )
+                      return;
+                    if (
+                      !fileSaveSessions.discard(
+                        { environmentId, cwd, relativePath },
+                        draft.contents,
+                      )
+                    )
+                      return;
+                    clearProjectFileQueryData(environmentId, cwd, relativePath);
+                    appAtomRegistry.refresh(
+                      getProjectFileQueryAtom(environmentId, cwd, relativePath),
+                    );
+                    toastManager.close(toastId);
+                  },
+                },
+              },
+            }
+          : {}),
+        actionProps: {
+          children: m(msg("Download unsaved copy")),
+          onClick: () => {
+            const unsaved = getUnsavedProjectFileQueryData(environmentId, cwd, relativePath);
+            if (!unsaved) return;
+            const url = URL.createObjectURL(new Blob([unsaved.contents]));
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = relativePath.split(/[\\/]/).at(-1) ?? relativePath;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 0);
+          },
+        },
+      });
+    }
+    return result;
+  },
+  confirm: ({ environmentId, cwd, relativePath }, contents, result) =>
+    confirmProjectFileQueryData(environmentId, cwd, relativePath, contents, result),
   readUnsaved: ({ environmentId, cwd, relativePath }) =>
     getUnsavedProjectFileQueryData(environmentId, cwd, relativePath)?.contents ?? null,
 });
@@ -175,4 +274,8 @@ export function useFileSaveSession(
 
 export function changeFileSaveSession(target: FileSaveTarget, contents: string): void {
   fileSaveSessions.change(target, contents);
+}
+
+export function flushPendingFileSave(target: FileSaveTarget): Promise<boolean> {
+  return fileSaveSessions.flushPending(target);
 }

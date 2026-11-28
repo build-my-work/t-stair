@@ -145,6 +145,21 @@ it("fits the width, then finds split and rotated text and jumps to its page", as
   }
 });
 
+it("retries a workspace PDF with a newly issued source", async () => {
+  const initial = URL.createObjectURL(testPdf());
+  const renewed = URL.createObjectURL(testPdf());
+  URL.revokeObjectURL(initial);
+  try {
+    await using screen = await render(
+      <PdfViewer src={initial} title="Workspace PDF" renewSource={async () => renewed} />,
+    );
+    await screen.getByRole("button", { name: "Try again" }).click();
+    await expect.element(screen.getByText("1 / 2 pages"), { timeout: 10_000 }).toBeVisible();
+  } finally {
+    URL.revokeObjectURL(renewed);
+  }
+});
+
 it("keeps the painted page while its width changes, then repaints it without a blank frame", async () => {
   const url = URL.createObjectURL(testPdf());
   try {

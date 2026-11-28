@@ -22,7 +22,9 @@ function setup() {
     unsaved: null as string | null,
     onWritable: [] as Array<() => void>,
   };
-  const persist = vi.fn<FileSaveSessionDeps["persist"]>(async () => AsyncResult.success(undefined));
+  const persist = vi.fn<FileSaveSessionDeps["persist"]>(async () =>
+    AsyncResult.success({ relativePath: target.relativePath }),
+  );
   const confirm = vi.fn((_target: FileSaveTarget, _contents: string) => true);
   const onPendingChange = vi.fn();
   const sessions = createFileSaveSessions({
@@ -107,7 +109,7 @@ describe("file save sessions", () => {
     h.persist.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          finishWrite = () => resolve(AsyncResult.success(undefined));
+          finishWrite = () => resolve(AsyncResult.success({ relativePath: target.relativePath }));
         }),
     );
     const release = h.sessions.acquire(target, h.onPendingChange);
@@ -127,7 +129,7 @@ describe("file save sessions", () => {
     h.persist.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          finishWrite = () => resolve(AsyncResult.success(undefined));
+          finishWrite = () => resolve(AsyncResult.success({ relativePath: target.relativePath }));
         }),
     );
     const release = h.sessions.acquire(target, h.onPendingChange);
@@ -173,7 +175,7 @@ describe("file save sessions", () => {
     h.persist.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          finishWrite = () => resolve(AsyncResult.success(undefined));
+          finishWrite = () => resolve(AsyncResult.success({ relativePath: target.relativePath }));
         }),
     );
     const release = h.sessions.acquire(target, h.onPendingChange);

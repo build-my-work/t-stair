@@ -40,12 +40,12 @@ export function isSelectionRectVisible(rect: SelectionRect, clips: readonly Sele
 }
 
 /**
- * Interactive popovers pass getActionElement to keep editing their fields from replacing the
- * captured source selection.
+ * Keep the captured selection while interacting with its toolbar or a portaled popup.
  */
 export function observeSelectionActions({
   element,
   getActionElement,
+  getActionPopup,
   restoreAfterScroll = false,
   immediateMultiClick = false,
   onSelection,
@@ -53,6 +53,7 @@ export function observeSelectionActions({
 }: {
   element: HTMLElement;
   getActionElement?: () => HTMLElement | null;
+  getActionPopup?: () => HTMLElement | null;
   restoreAfterScroll?: boolean;
   /**
    * Show double- and triple-click selections at once instead of waiting out the multi-click
@@ -74,7 +75,9 @@ export function observeSelectionActions({
   let frame: number | null = null;
 
   const isActionTarget = (target: EventTarget | null) =>
-    target !== null && (getActionElement?.()?.contains(target as Node) ?? false);
+    target !== null &&
+    (getActionElement?.()?.contains(target as Node) ||
+      getActionPopup?.()?.contains(target as Node));
 
   const cancelPending = () => {
     if (timer !== null) view.clearTimeout(timer);

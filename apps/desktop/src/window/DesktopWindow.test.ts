@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
-import { DesktopSnapShotId } from "@t3tools/contracts";
+import { DesktopSnapShotId, isDesktopBrowserQuote } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -47,7 +47,7 @@ import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
+import { PREVIEW_BROWSER_QUOTE_CHANNEL, SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import {
@@ -85,6 +85,7 @@ function makeFakeBrowserWindow() {
     focus: vi.fn(),
     isDestroyed: vi.fn(() => false),
     getURL: vi.fn(() => "t3code-dev://app/"),
+    getTitle: vi.fn(() => "Test page"),
     getZoomLevel: vi.fn(() => zoomLevel),
     getZoomFactor: vi.fn(() => 1.2 ** zoomLevel),
     setZoomLevel: vi.fn((level: number) => {
@@ -252,6 +253,7 @@ function layerTest(input: {
   readonly openedExternalUrls?: unknown[];
   readonly onCopyText?: (text: string) => Effect.Effect<void>;
   readonly onPopupTemplate?: (input: ElectronMenu.ElectronMenuTemplateInput) => Effect.Effect<void>;
+  readonly tabIdForWebContents?: (id: number) => Effect.Effect<string | null>;
   readonly previewZoomReapplies?: number[];
   readonly onReveal?: (window: Electron.BrowserWindow) => void;
   readonly focusedWindow?: Electron.BrowserWindow;
@@ -380,6 +382,7 @@ function layerTest(input: {
           prepareWebview: () => Effect.void,
           isBrowserPartition: (partition) => partition.startsWith("persist:t3code-preview-"),
           getBrowserPartition: () => Effect.succeed("persist:t3code-preview-test"),
+          tabIdForWebContents: input.tabIdForWebContents ?? (() => Effect.succeed(null)),
           reapplyZoom: () =>
             Effect.sync(() => {
               input.previewZoomReapplies?.push(input.window.webContents.getZoomLevel());
@@ -922,6 +925,8 @@ describe("DesktopWindow", () => {
             { preventDefault: vi.fn() },
             {
               misspelledWord: "",
+              selectionText: "",
+              isEditable: false,
               linkURL: "",
               mediaType: "none",
               editFlags: { canCut: false, canCopy: true, canPaste: false, canSelectAll: true },
@@ -961,6 +966,69 @@ describe("DesktopWindow", () => {
             createCount,
             mainWindow,
             onPopupTemplate: (menu) => Queue.offer(menus, menu).pipe(Effect.asVoid),
+          }),
+        ),
+      );
+    }),
+  );
+
+  it.effect("keeps the selected Browser text and expires a menu after same-URL navigation", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const guest = makeFakeBrowserWindow();
+      vi.mocked(guest.window.webContents.getURL).mockReturnValue("https://example.test/article");
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const menus = yield* Queue.unbounded<ElectronMenu.ElectronMenuTemplateInput>();
+      const events = yield* Queue.unbounded<unknown>();
+      main.send.mockImplementation((channel, event) => {
+        if (channel === PREVIEW_BROWSER_QUOTE_CHANNEL) Queue.offerUnsafe(events, event);
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        main.webContentsListeners.get("did-attach-webview")?.({}, guest.window.webContents);
+        const contextMenu = guest.webContentsListeners.get("context-menu");
+        const navigate = guest.webContentsListeners.get("did-start-navigation");
+        if (!contextMenu || !navigate) return yield* Effect.die("missing Browser guest listeners");
+
+        for (const action of ["chat", "expired"] as const) {
+          contextMenu(
+            { preventDefault: vi.fn() },
+            {
+              selectionText: "  Selected paragraph  ",
+              isEditable: false,
+              linkURL: "",
+              misspelledWord: "",
+              mediaType: "none",
+              editFlags: { canCut: false, canCopy: true, canPaste: false, canSelectAll: true },
+            },
+          );
+          const { template } = yield* Queue.take(menus);
+          const captured = yield* Queue.take(events);
+          if (!isDesktopBrowserQuote(captured)) return yield* Effect.die("invalid quote event");
+          assert.deepInclude(captured, {
+            action: "capture",
+            tabId: "selected-browser",
+            text: "Selected paragraph",
+            source: { kind: "web", url: "https://example.test/article", title: "Test page" },
+          });
+          navigate({ isMainFrame: action === "expired", frame: null });
+          const addChat = template.find((item) => item.label === "Add Chat");
+          if (!addChat?.click) return yield* Effect.die("missing Add Chat action");
+          addChat.click({} as Electron.MenuItem, main.window, {} as KeyboardEvent);
+          assert.deepEqual(yield* Queue.take(events), { ...captured, action });
+        }
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            window: main.window,
+            createCount,
+            mainWindow,
+            onPopupTemplate: (menu) => Queue.offer(menus, menu).pipe(Effect.asVoid),
+            tabIdForWebContents: (id) =>
+              Effect.succeed(id === guest.window.webContents.id ? "selected-browser" : null),
           }),
         ),
       );

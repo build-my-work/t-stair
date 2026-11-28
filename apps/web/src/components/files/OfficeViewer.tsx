@@ -8,6 +8,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { m } from "~/i18n/messages";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useBookReading } from "~/stair/Reader";
 
 import VirtualTablePreview from "./VirtualTablePreview";
 
@@ -20,6 +21,7 @@ import {
 } from "~/components/ui/select";
 
 import { FileSurfaceAction, FileSurfaceLoading, FileSurfaceNotice } from "./fileSurfaceChrome";
+import { matchesBookFingerprint } from "./fileContentRevision";
 import { OFFICE_PREVIEW_MAX_BYTES, type OfficeWorkerResult } from "./officePreviewProtocol";
 import { previewFailureText } from "./previewFailureMessages";
 
@@ -79,6 +81,7 @@ function ExtendedOfficeViewer(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const fingerprint = useBookReading()?.book.revision;
   const [epub, setEpub] = useState<Extract<OfficeWorkerResult, { type: "epub" }> | null>(null);
   const [epubPage, setEpubPage] = useState<Extract<
     OfficeWorkerResult,
@@ -169,7 +172,9 @@ function ExtendedOfficeViewer(props: {
       }
     });
     void readOfficeFile(props.src, controller.signal)
-      .then((bytes) => {
+      .then(async (bytes) => {
+        if (fingerprint && !(await matchesBookFingerprint(bytes, fingerprint, controller.signal)))
+          throw new Error(m(msg("The file could not be loaded. Close it and try again.")));
         if (!controller.signal.aborted) {
           setFileSize(bytes.byteLength);
           worker.postMessage({ type: "open", kind: props.kind, bytes }, [bytes]);
@@ -185,7 +190,7 @@ function ExtendedOfficeViewer(props: {
       workerRef.current = null;
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [props.src, props.kind, props.sizeBytes]);
+  }, [props.src, props.kind, props.sizeBytes, fingerprint]);
   const selectPage = setPage;
   const loadEpubPage = useStableCallback((index: number) =>
     workerRef.current?.postMessage({ type: "epub-page", index }),

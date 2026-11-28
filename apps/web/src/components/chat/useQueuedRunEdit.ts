@@ -1,3 +1,4 @@
+import { isStairQuoteRecord, type StairQuoteRecord } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -105,6 +106,7 @@ interface QueuedRunEditContent {
   readonly previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
+  readonly quoteContexts?: ReadonlyArray<StairQuoteRecord> | undefined;
   readonly replyTo?: ResponseContextRecord | null;
 }
 
@@ -170,6 +172,8 @@ async function submitQueuedRunEdit(input: {
         previewAnnotations: content.previewAnnotations,
         threadContexts: content.threadContexts,
         environmentContexts: content.environmentContexts,
+        quoteContexts: content.quoteContexts,
+        messageText: content.prompt,
         replyTo: content.replyTo ?? null,
         attachments: newAttachments.map((attachment, index) => ({
           attachment,
@@ -322,6 +326,7 @@ export function useQueuedRunEdit(input: {
       target,
       records.filter((record): record is EnvironmentContextRecord => record.kind === "environment"),
     );
+    store.setQuoteContexts(target, records.filter(isStairQuoteRecord));
     if (reply) store.setReplyTo(target, reply);
     const threadRef = { environmentId, threadId: activeThreadId };
     queuedRunEdits.begin(
