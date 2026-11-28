@@ -85,14 +85,15 @@ export const desktopClerkFrontendApiHostname = resolveDesktopClerkFrontendApiHos
     : __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__,
 );
 
-function createDesktopClerkBridge(tokenDirectory: string, isDevelopment: boolean) {
+function createDesktopClerkBridge(tokenDirectory: string, scheme: string, oauthScheme: string) {
   return createClerkBridge({
     storage: storage({ path: tokenDirectory }),
     manageSingleInstanceLock: false,
     passkeys: true,
     renderer: {
-      scheme: ElectronProtocol.getDesktopScheme(isDevelopment),
+      scheme,
       host: ElectronProtocol.DESKTOP_HOST,
+      ...(oauthScheme !== scheme ? { oauthScheme } : {}),
     },
   });
 }
@@ -103,6 +104,8 @@ export const make = Effect.gen(function* () {
   const electronApp = yield* ElectronApp.ElectronApp;
   const shell = yield* ElectronShell.ElectronShell;
   const path = yield* Path.Path;
+  const rendererScheme = ElectronProtocol.getDesktopScheme(environment.isDevelopment);
+  const linkScheme = environment.branding.linkScheme ?? rendererScheme;
 
   // Must not yield: the bridge registers a scheme Electron rejects once ready.
   const userDataPath = yield* DesktopUserData.resolveUserDataPath(environment);
@@ -141,7 +144,8 @@ export const make = Effect.gen(function* () {
       try: () =>
         createDesktopClerkBridge(
           path.resolve(environment.stateDir, "clerk"),
-          environment.isDevelopment,
+          rendererScheme,
+          linkScheme,
         ),
       catch: (cause) =>
         new DesktopClerkBridgeInitializationError({
@@ -169,6 +173,16 @@ export const make = Effect.gen(function* () {
       const webLinks = yield* DesktopWebLinks.DesktopWebLinks;
       const context = yield* Effect.context<ElectronWindow.ElectronWindow>();
       const runPromise = Effect.runPromiseWith(context);
+      const rendererLink = (value: string): string | undefined => {
+        if (linkScheme === rendererScheme) return value;
+        const url = URL.parse(value);
+        if (url?.protocol === `${linkScheme}:`) {
+          url.protocol = `${rendererScheme}:`;
+          return url.href;
+        }
+        if (url?.protocol === "t3code:" || url?.protocol === "t3code-dev:") return undefined;
+        return value;
+      };
 
       const startProviderAuthHandoff = (value: string | undefined) => {
         if (!value) return false;
@@ -199,7 +213,7 @@ export const make = Effect.gen(function* () {
       };
       const resumeProviderAuth = (value: string | undefined) => {
         const destination = providerAuthReturnUrl(value);
-        const expectedOrigin = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}://app`;
+        const expectedOrigin = `${rendererScheme}://${ElectronProtocol.DESKTOP_HOST}`;
         if (!destination?.startsWith(`${expectedOrigin}/`)) return false;
         void runPromise(
           Effect.gen(function* () {
@@ -222,17 +236,24 @@ export const make = Effect.gen(function* () {
         return true;
       };
       const args = yield* HostProcess.Arguments;
-      args.some((value) => startProviderAuthHandoff(value) || openAppLink(value));
+      args.some((value) => {
+        const link = rendererLink(value);
+        return startProviderAuthHandoff(link) || openAppLink(link);
+      });
       const openWebLink = (url: string) => {
         if (!DesktopWebLinks.isWebLink(url)) return false;
         void runPromise(webLinks.receive(url));
         return true;
       };
-      handleOpenUrl = (url) =>
-        startProviderAuthHandoff(url) ||
-        resumeProviderAuth(url) ||
-        openWebLink(url) ||
-        openAppLink(url);
+      handleOpenUrl = (url) => {
+        const link = rendererLink(url);
+        return (
+          startProviderAuthHandoff(link) ||
+          resumeProviderAuth(link) ||
+          openWebLink(url) ||
+          openAppLink(link)
+        );
+      };
       for (const url of pendingOpenUrls.splice(0)) handleOpenUrl(url);
       yield* electronApp.on("open-file", (event: { preventDefault: () => void }, path: string) => {
         if (!DesktopWebLinks.isWebPageFile(path)) return;
@@ -241,10 +262,10 @@ export const make = Effect.gen(function* () {
       });
       handleSecondInstance = (argv) => {
         if (
-          argv?.some(
-            (value) =>
-              startProviderAuthHandoff(value) || resumeProviderAuth(value) || openAppLink(value),
-          )
+          argv?.some((value) => {
+            const link = rendererLink(value);
+            return startProviderAuthHandoff(link) || resumeProviderAuth(link) || openAppLink(link);
+          })
         )
           return;
         void runPromise(

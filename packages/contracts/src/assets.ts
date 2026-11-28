@@ -37,11 +37,13 @@ export const AssetResource = Schema.Union([
     disposition: Schema.optionalKey(Schema.Literal("attachment")),
     // Written relative to the thread's workspace, so only that host's file is meant.
     hostOnly: Schema.optionalKey(Schema.Literal(true)),
+    includeContentFingerprint: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.TaggedStruct("draft-workspace-file", {
     cwd: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
     path: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
     disposition: Schema.optionalKey(Schema.Literal("attachment")),
+    includeContentFingerprint: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.TaggedStruct("attachment", {
     attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
@@ -104,6 +106,7 @@ export const AssetCreateUrlResult = Schema.Struct({
   /** Changes only when the file's contents or identity change, unlike `relativeUrl`, which is re-signed on every mint. */
   fileRevision: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
   mcpAppDocumentProof: Schema.optionalKey(TrimmedNonEmptyString),
+  contentFingerprint: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
 });
 export type AssetCreateUrlResult = typeof AssetCreateUrlResult.Type;
 

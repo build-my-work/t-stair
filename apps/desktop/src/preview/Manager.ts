@@ -3946,6 +3946,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     refresh,
     stopLoading,
     registerWebview,
+    tabIdForWebContents,
     resetZoom: (tabId: string) => applyZoom(tabId, () => DEFAULT_ZOOM_FACTOR),
     setZoomFactor: (tabId: string, zoomFactor: number) =>
       applyZoom(tabId, () => normalizeZoomFactor(zoomFactor)),
@@ -4158,6 +4159,7 @@ export class PreviewManager extends Context.Service<
       defaults?: DesktopPreviewTabDefaults,
     ) => Effect.Effect<PreviewTabState, PreviewManagerError>;
     readonly closeTab: (tabId: string) => Effect.Effect<void, PreviewManagerError>;
+    readonly tabIdForWebContents: (webContentsId: number) => Effect.Effect<string | null>;
     readonly registerWebview: (
       tabId: string,
       webContentsId: number,
@@ -4340,6 +4342,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     createTab: operations.createTab,
     closeTab: operations.closeTab,
     registerWebview: operations.registerWebview,
+    tabIdForWebContents: operations.tabIdForWebContents,
     prepareWebview: operations.prepareWebview,
     navigate: operations.navigate,
     goBack: operations.goBack,

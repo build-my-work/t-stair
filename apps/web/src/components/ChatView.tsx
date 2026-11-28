@@ -766,11 +766,12 @@ export default function ChatView(props: ChatViewProps) {
   const locationCitation =
     citationHref === null ? null : assistantCitationFromLocation(citationHref);
   const citationActivation = citationKey ?? citationHref ?? "";
+  const userCitation = useLocation({ select: (location) => location.state.stairUserCitation === true });
   const citationRequest = (
     locationCitation &&
     locationCitation.environmentId === environmentId &&
     locationCitation.threadId === threadId
-      ? { citation: locationCitation, key: citationActivation }
+      ? { citation: locationCitation, key: citationActivation, userMessage: userCitation }
       : null
   ) as AssistantCitationRequest | null;
   useSideChatCitationReveal(embedded ? null : routeThreadRef, locationCitation, citationActivation);
@@ -1440,11 +1441,11 @@ export default function ChatView(props: ChatViewProps) {
   const pendingFileSurfaceIds = activeProjectKey
     ? (pendingFileSurfaceIdsByProject.get(activeProjectKey) ?? EMPTY_PENDING_FILE_SURFACE_IDS)
     : EMPTY_PENDING_FILE_SURFACE_IDS;
-  const handleFilePendingChange = (relativePath: string, pending: boolean) => {
+  const handleFilePendingChange = (relativePath: string, pending: boolean, projectRoot = false) => {
     if (!activeProjectKey) return;
     setPendingFileSurfaceIdsByProject((currentByProject) => {
       const current = currentByProject.get(activeProjectKey) ?? EMPTY_PENDING_FILE_SURFACE_IDS;
-      const surfaceId = `file:${relativePath}`;
+      const surfaceId = `${projectRoot ? "project-file" : "file"}:${relativePath}`;
       if (current.has(surfaceId) === pending) return currentByProject;
       const next = new Set(current);
       if (pending) next.add(surfaceId);

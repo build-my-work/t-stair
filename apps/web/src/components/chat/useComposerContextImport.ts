@@ -15,6 +15,7 @@ import {
   type ComposerContextClipboardFragment,
   type ComposerContextRecord,
   type EnvironmentId,
+  isStairQuoteRecord,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
 } from "@t3tools/contracts";
 import {
@@ -340,6 +341,27 @@ export function useComposerContextImport(input: {
       // Producer ids fold into context ids, so two different excerpts can collide. Only skip
       // when the draft already holds the same payload; a colliding but different record is
       // re-minted under a fresh id so both survive the paste. Threads resolve below.
+      if (isStairQuoteRecord(candidate)) {
+        if (questionAttachmentTarget !== null) continue;
+        const store = useComposerDraftStore.getState();
+        const quotes = store.getComposerDraft(composerDraftTarget)?.quoteContexts ?? [];
+        const existing = quotes.find((record) => record.contextId === candidate.contextId);
+        if (existing && isSameComposerContextPayload(existing, candidate)) {
+          rewritten.set(candidate.contextId, existing.contextId);
+          continue;
+        }
+        const record = existing
+          ? {
+              ...candidate,
+              contextId: toKindScopedComposerContextId("stair-doc-quote", randomUUID()),
+            }
+          : candidate;
+        store.setQuoteContexts(composerDraftTarget, [...quotes, record], {
+          appendReference: false,
+        });
+        rewritten.set(candidate.contextId, record.contextId);
+        continue;
+      }
       const record = asKnownContextRecord(candidate);
       if (!record) continue;
       // A reminted annotation needs its screenshot under the new annotation id.

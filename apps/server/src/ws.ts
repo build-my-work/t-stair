@@ -265,6 +265,9 @@ import * as LayoutCommandApprovalWrites from "./workspace/LayoutCommandApprovalW
 import * as TaskFolders from "./workspace/TaskFolders.ts";
 import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
+import * as MindmapFiles from "./project/MindmapFiles.ts";
+import * as ProjectNotes from "./project/ProjectNotes.ts";
+import * as ReaderState from "./project/ReaderState.ts";
 import { readWorkflowScript } from "./orchestration-v2/workflowScriptQuery.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
@@ -1190,6 +1193,15 @@ function projectFileFailureContext(
       return { failure: "path_not_file", resolvedPath: error.resolvedPath };
     case "WorkspaceBinaryFileError":
       return { failure: "binary_file", resolvedPath: error.resolvedPath };
+    case "WorkspaceFileRevisionConflict":
+      return { failure: "revision_conflict" };
+    case "WorkspaceFileTooLargeError":
+      return {
+        failure: "operation_failed",
+        resolvedPath: error.resolvedPath,
+        operation: "write-file",
+        operationPath: error.resolvedPath,
+      };
     default:
       return unexpectedCompatibilityError(error);
   }
@@ -2157,6 +2169,9 @@ export const layerWsRpc = (
       const layoutCommandApprovalWrites =
         yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+      const mindmapFiles = yield* MindmapFiles.MindmapFiles;
+      const projectNotes = yield* ProjectNotes.ProjectNotes;
+      const readerState = yield* ReaderState.ReaderState;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
@@ -4008,6 +4023,17 @@ export const layerWsRpc = (
                 }),
             ),
           ),
+        [WS_METHODS.projectsWatchDrawnix]: (input) =>
+          workspaceFileSystem.watchDrawnix(input).pipe(
+            Stream.mapError(
+              (cause) =>
+                new ProjectReadFileError({
+                  ...input,
+                  ...projectFileFailureContext(cause),
+                  cause,
+                }),
+            ),
+          ),
         [WS_METHODS.projectsWriteFile]: (input) =>
           workspaceFileSystem.writeFile(input).pipe(
             Effect.mapError(
@@ -4020,6 +4046,10 @@ export const layerWsRpc = (
                 }),
             ),
           ),
+        [WS_METHODS.projectsCreateMindmap]: (input) => mindmapFiles.createEmpty(input),
+        [WS_METHODS.projectsAppendNote]: (input) => projectNotes.append(input),
+        [WS_METHODS.projectsReadBook]: (input) => readerState.read(input),
+        [WS_METHODS.projectsUpdateBook]: (input) => readerState.update(input),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
             Effect.mapError(

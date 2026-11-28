@@ -83,6 +83,7 @@ export type AssetUrlState =
       readonly imageDimensions?: AssetImageDimensions;
       readonly fileRevision?: string;
       readonly mcpAppDocumentProof?: string;
+      readonly contentFingerprint?: string;
     };
 
 export function blockedAssetUrlState(
@@ -129,6 +130,9 @@ export function assetUrlStateFromResult(
     ...(result.value.mcpAppDocumentProof !== undefined
       ? { mcpAppDocumentProof: result.value.mcpAppDocumentProof }
       : {}),
+    ...(result.value.contentFingerprint !== undefined
+      ? { contentFingerprint: result.value.contentFingerprint }
+      : {}),
   };
 }
 
@@ -160,6 +164,8 @@ function keepUnchangedFile(
     next._tag !== "Success" ||
     next.value.fileRevision === undefined ||
     next.value.fileRevision !== shown.value.fileRevision ||
+    (next.value.contentFingerprint !== undefined &&
+      next.value.contentFingerprint !== shown.value.contentFingerprint) ||
     shown.value.expiresAt - now <= KEEP_URL_MIN_LIFE_MS
   ) {
     return next;

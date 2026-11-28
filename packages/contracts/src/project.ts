@@ -482,8 +482,14 @@ export const ProjectReadFileInput = Schema.Struct({
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
   // Optional files can be absent without failing the read.
   allowMissing: Schema.optional(Schema.Boolean),
+  includeRevision: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectReadFileInput = typeof ProjectReadFileInput.Type;
+
+export const ProjectWatchDrawnixInput = ProjectReadFileInput.mapFields(
+  Struct.pick(["cwd", "relativePath"]),
+);
+export type ProjectWatchDrawnixInput = typeof ProjectWatchDrawnixInput.Type;
 
 export const ProjectReadFileResult = Schema.Struct({
   relativePath: Schema.NonEmptyString,
@@ -494,6 +500,7 @@ export const ProjectReadFileResult = Schema.Struct({
   exists: Schema.optional(Schema.Boolean),
   // True when a link takes a workspace path outside the root, where writes are refused.
   readOnly: Schema.optional(Schema.Boolean),
+  revision: Schema.optionalKey(Schema.String),
 });
 export type ProjectReadFileResult = typeof ProjectReadFileResult.Type;
 
@@ -502,6 +509,7 @@ export const ProjectFileFailure = Schema.Literals([
   "resolved_path_outside_root",
   "path_not_file",
   "binary_file",
+  "revision_conflict",
   "operation_failed",
 ]);
 export type ProjectFileFailure = typeof ProjectFileFailure.Type;
@@ -558,13 +566,48 @@ export const ProjectWriteFileInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
   contents: Schema.String,
+  expectedRevision: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  drawnixBaseContents: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1024 * 1024))),
 });
 export type ProjectWriteFileInput = typeof ProjectWriteFileInput.Type;
 
 export const ProjectWriteFileResult = Schema.Struct({
   relativePath: Schema.NonEmptyString,
+  revision: Schema.optionalKey(Schema.String),
+  mergedContents: Schema.optionalKey(Schema.String),
 });
 export type ProjectWriteFileResult = typeof ProjectWriteFileResult.Type;
+
+export const ProjectCreateMindmapInput = ProjectWriteFileInput.mapFields(
+  Struct.pick(["cwd", "relativePath"]),
+);
+export type ProjectCreateMindmapInput = typeof ProjectCreateMindmapInput.Type;
+
+export const ProjectCreateMindmapResult = Schema.Struct({
+  relativePath: Schema.NonEmptyString,
+  revision: Schema.NonEmptyString,
+});
+export type ProjectCreateMindmapResult = typeof ProjectCreateMindmapResult.Type;
+
+export class MindmapFileError extends Schema.TaggedError<MindmapFileError>()("MindmapFileError", {
+  failure: Schema.Literals(["unavailable", "document", "revision", "write", "too_large"]),
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {
+  override get message(): string {
+    switch (this.failure) {
+      case "unavailable":
+        return "Choose a .drawnix file in the calling thread's workspace.";
+      case "document":
+        return "The Drawnix file or mind map operations are invalid.";
+      case "revision":
+        return "The Drawnix file changed. Read it again before updating.";
+      case "write":
+        return "The Drawnix file could not be written at that path.";
+      case "too_large":
+        return "The Drawnix file exceeds the preview size limit. Reduce the size of the mind map before saving.";
+    }
+  }
+}
 
 export const ProjectEnsureScratchResult = Schema.Struct({
   projectId: ProjectId,

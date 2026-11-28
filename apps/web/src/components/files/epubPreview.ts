@@ -13,7 +13,12 @@ import {
 import { officeXmlDecoder } from "./officeArchive";
 import { externalUrl } from "./office/links";
 import { mediaFragment, mediaTime, ttmlCaptions } from "./epubMedia";
-import type { EpubLocation, EpubNarrationCue, EpubPage } from "./officePreviewProtocol";
+import type {
+  EpubContentsEntry,
+  EpubLocation,
+  EpubNarrationCue,
+  EpubPage,
+} from "./officePreviewProtocol";
 import { isPreviewError, PreviewError } from "./previewFailure";
 
 const htmlTags = new Set(
@@ -441,8 +446,13 @@ export async function openEpub(archive: JSZip) {
   }
 
   const chapterTitles: (string | undefined)[] = Array.from({ length: chapters.length });
-  const contents = new Map<string, EpubLocation & { title: string }>();
-  function addContents(base: string, href: string | undefined, label: XmlNode | undefined) {
+  const contents = new Map<string, EpubContentsEntry>();
+  function addContents(
+    base: string,
+    href: string | undefined,
+    label: XmlNode | undefined,
+    depth: number,
+  ) {
     const location = href && resolve(base, href);
     if (!location || !label) return;
     const title =
@@ -453,7 +463,9 @@ export async function openEpub(archive: JSZip) {
         : shortTitle(text(label));
     if (!title) return;
     const key = `${location.index}:${location.anchor ?? ""}`;
-    if (contents.size < 4096 && !contents.has(key)) contents.set(key, { ...location, title });
+    if (contents.size < 4096 && !contents.has(key)) {
+      contents.set(key, { ...location, title, ...(depth > 0 ? { depth } : {}) });
+    }
     chapterTitles[location.index] ??= title;
   }
   const nav = [...manifest.values()].find((item) => item.properties?.split(/\s+/).includes("nav"));
@@ -468,19 +480,26 @@ export async function openEpub(archive: JSZip) {
       const toc = find(root, "nav").find((node) =>
         node.attrs["epub:type"]?.split(/\s+/).includes("toc"),
       );
-      if (toc) for (const link of find(toc, "a")) addContents(path, link.attrs.href, link);
+      const walkNav = (node: XmlNode, depth: number) => {
+        if (node.name === "a") addContents(navPath, node.attrs.href, node, Math.max(0, depth - 1));
+        const nextDepth = node.name === "ol" || node.name === "ul" ? depth + 1 : depth;
+        for (const child of node.children) walkNav(child, nextDepth);
+      };
+      if (toc) walkNav(toc, 0);
     } else {
-      function walk(node: XmlNode) {
+      function walk(node: XmlNode, depth: number) {
         if (node.name === "navPoint")
           addContents(
             navPath,
             node.children.find((child) => child.name === "content")?.attrs.src,
             node.children.find((child) => child.name === "navLabel"),
+            depth,
           );
-        for (const child of node.children) walk(child);
+        const nextDepth = node.name === "navPoint" ? depth + 1 : depth;
+        for (const child of node.children) walk(child, nextDepth);
       }
       const toc = find(root, "navMap")[0];
-      if (toc) walk(toc);
+      if (toc) walk(toc, 0);
     }
     if (contents.size) break;
   }

@@ -157,6 +157,11 @@ export function createCdpRelayConnection(
   const sessions = new Map<string, "browser" | "page">([[PAGE_SESSION_ID, "page"]]);
   const extraNetworkEnabled = new Set<string>();
   const extraRuntimeEnabled = new Set<string>();
+  const iframeTargets = new Map<string, string>();
+  const iframeAliases = new Map<
+    string,
+    { readonly native: string; readonly parent: string | undefined }
+  >();
   // Each page session holds one unacknowledged frame and keeps the newest one skipped meanwhile.
   const unackedFrames = new Map<string, number>();
   const skippedFrames = new Map<string, Record<string, unknown>>();
@@ -230,13 +235,20 @@ export function createCdpRelayConnection(
         return { sessionId: newSession("browser") };
       case "Target.attachToTarget": {
         const targetId = command.params?.["targetId"];
-        if (targetId !== (await target.targetId()))
-          throw new Error("Only this preview tab's page can be attached.");
-        return { sessionId: newSession("page") };
+        if (targetId === (await target.targetId())) return { sessionId: newSession("page") };
+        // Reuse the guest's existing iframe session while giving Playwright a separate handle.
+        for (const [session, iframeTarget] of iframeTargets) {
+          if (targetId !== iframeTarget) continue;
+          const sessionId = `t3-preview-iframe-${++sessionSequence}`;
+          iframeAliases.set(sessionId, { native: session, parent: command.sessionId });
+          return { sessionId };
+        }
+        throw new Error("Only this preview tab's page can be attached.");
       }
       case "Target.detachFromTarget": {
         const sessionId = command.params?.["sessionId"];
         if (typeof sessionId === "string" && sessionId !== PAGE_SESSION_ID) {
+          iframeAliases.delete(sessionId);
           sessions.delete(sessionId);
           extraNetworkEnabled.delete(sessionId);
           extraRuntimeEnabled.delete(sessionId);
@@ -266,7 +278,10 @@ export function createCdpRelayConnection(
   let runtimeReset: Promise<unknown> | undefined;
 
   const pageCommand = (command: CdpCommand, received?: () => void): Promise<unknown> => {
-    const child = sessions.get(command.sessionId!) === "page" ? undefined : command.sessionId;
+    const child =
+      sessions.get(command.sessionId!) === "page"
+        ? undefined
+        : (iframeAliases.get(command.sessionId!)?.native ?? command.sessionId);
     const owner =
       child === undefined && command.sessionId !== PAGE_SESSION_ID ? command.sessionId : undefined;
     if (owner !== undefined) {
@@ -398,6 +413,27 @@ export function createCdpRelayConnection(
     },
     event: (method, params, sessionId) => {
       if (!attached) return;
+      if (method === "Target.attachedToTarget" || method === "Target.detachedFromTarget") {
+        const frame = params as {
+          readonly sessionId?: unknown;
+          readonly targetInfo?: { readonly targetId?: unknown; readonly type?: unknown };
+        } | null;
+        if (typeof frame?.sessionId === "string") {
+          if (method === "Target.detachedFromTarget") {
+            iframeTargets.delete(frame.sessionId);
+            for (const [alias, target] of iframeAliases) {
+              if (target.native !== frame.sessionId) continue;
+              iframeAliases.delete(alias);
+              send({ method, params: { ...frame, sessionId: alias }, sessionId: target.parent });
+            }
+          } else if (
+            frame.targetInfo?.type === "iframe" &&
+            typeof frame.targetInfo.targetId === "string"
+          ) {
+            iframeTargets.set(frame.sessionId, frame.targetInfo.targetId);
+          }
+        }
+      }
       if (method.startsWith("Page.download")) method = method.replace("Page.", "Browser.");
       // Download events are the browser's; Playwright listens on its root session.
       if (method.startsWith("Browser.download")) {
@@ -407,6 +443,9 @@ export function createCdpRelayConnection(
       // Electron reports the page's own events with an empty session id.
       if (sessionId) {
         send({ method, params, sessionId });
+        for (const [alias, target] of iframeAliases) {
+          if (target.native === sessionId) send({ method, params, sessionId: alias });
+        }
         return;
       }
       if (method === "Page.screencastFrame") {

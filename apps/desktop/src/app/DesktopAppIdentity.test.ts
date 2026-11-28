@@ -21,9 +21,9 @@ const defaultEnvironmentInput = {
   platform: "darwin",
   processArch: "arm64",
   appVersion: "1.2.3",
-  appPath: "/Applications/T3 Code.app/Contents/Resources/app.asar",
+  appPath: "/Applications/t stair.app/Contents/Resources/app.asar",
   isPackaged: true,
-  resourcesPath: "/Applications/T3 Code.app/Contents/Resources",
+  resourcesPath: "/Applications/t stair.app/Contents/Resources",
   runningUnderArm64Translation: false,
 } satisfies DesktopEnvironment.MakeDesktopEnvironmentInput;
 
@@ -148,13 +148,13 @@ const withIdentity = <A, E, R>(
 };
 
 describe("DesktopAppIdentity", () => {
-  it.effect("isolates the V2 profile even when the legacy V1 profile exists", () =>
+  it.effect("isolates the packaged Stair profile even when the legacy T3 profile exists", () =>
     withIdentity(
       Effect.gen(function* () {
         const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
         const userDataPath = yield* identity.resolveUserDataPath;
 
-        assert.equal(userDataPath, "/Users/alice/Library/Application Support/t3code-v2");
+        assert.equal(userDataPath, "/Users/alice/Library/Application Support/t stair/t3code-v2");
       }),
       { legacyPathExists: true },
     ),
@@ -179,6 +179,56 @@ describe("DesktopAppIdentity", () => {
           assert.equal(runtimeName, `T3 Code ${stage}`);
           assert.match(runtimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
           assert.equal(calls.setAboutPanelOptions[0]?.applicationName, `T3 Code (${stage})`);
+        }),
+        { calls, environment },
+      );
+    },
+  );
+
+  it.effect.each([
+    {
+      name: "Stair on macOS",
+      environment: {},
+      runtimeName: "t stair",
+      displayName: "t stair",
+    },
+    {
+      name: "Beta",
+      environment: { platform: "linux" as const },
+      runtimeName: "T3 Code Beta",
+      displayName: "T3 Code (Beta)",
+    },
+    {
+      name: "Nightly",
+      environment: { platform: "linux" as const, appVersion: "0.0.43-nightly.20260929.2428" },
+      runtimeName: "T3 Code Nightly",
+      displayName: "T3 Code (Nightly)",
+    },
+    {
+      name: "Dev",
+      environment: { env: { VITE_DEV_SERVER_URL: "http://localhost:5173" } },
+      runtimeName: "T3 Code Dev",
+      displayName: "T3 Code (Dev)",
+    },
+  ])(
+    "uses a valid native User-Agent product name for $name",
+    ({ runtimeName, displayName, environment }) => {
+      const calls: ElectronAppCalls = {
+        setAboutPanelOptions: [],
+        setDockIcon: [],
+        setName: [],
+      };
+
+      return withIdentity(
+        Effect.gen(function* () {
+          const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
+          yield* identity.configure;
+
+          const name = calls.setName[0];
+          assert.isDefined(name);
+          assert.equal(name, runtimeName);
+          assert.match(name.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
+          assert.equal(calls.setAboutPanelOptions[0]?.applicationName, displayName);
         }),
         { calls, environment },
       );

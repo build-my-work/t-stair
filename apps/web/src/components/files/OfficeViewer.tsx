@@ -8,6 +8,7 @@ import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import { m } from "~/i18n/messages";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useBookReading } from "~/stair/Reader";
 
 import VirtualTablePreview from "./VirtualTablePreview";
 import { PreviewPositionKey } from "./previewPosition";
@@ -34,6 +35,7 @@ import {
 import { readBoundedDocument } from "./readBoundedDocument";
 import { previewDownloadFailure, type PreviewFailure } from "./previewFailure";
 import { previewErrorText, previewFailureText } from "./previewFailureMessages";
+import { matchesBookFingerprint } from "./fileContentRevision";
 
 const EpubViewer = lazy(() => import("./EpubViewer"));
 const DocumentPages = lazy(() => import("./DocumentPages"));
@@ -61,6 +63,7 @@ function ExtendedOfficeViewer(props: OfficeFileSource & { readonly kind: OfficeP
   const gt = useGT();
   const messages = useMessages();
   const locale = useFormattingLocale();
+  const fingerprint = useBookReading()?.book.revision;
   const [epub, setEpub] = useState<Extract<OfficeWorkerResult, { type: "epub" }> | null>(null);
   const [epubPage, setEpubPage] = useState<Extract<
     OfficeWorkerResult,
@@ -161,7 +164,9 @@ function ExtendedOfficeViewer(props: OfficeFileSource & { readonly kind: OfficeP
       props.allowLargeFile ? Infinity : officePreviewDownloadLimit(props.kind),
       { sizeBytes: props.sizeBytes },
     )
-      .then((bytes) => {
+      .then(async (bytes) => {
+        if (fingerprint && !(await matchesBookFingerprint(bytes, fingerprint, controller.signal)))
+          throw new Error(m(msg("The file could not be loaded. Close it and try again.")));
         if (!controller.signal.aborted) {
           if (props.allowLargeFile) timerRef.current = startTimeout();
           setFileSize(bytes.byteLength);
@@ -180,7 +185,7 @@ function ExtendedOfficeViewer(props: OfficeFileSource & { readonly kind: OfficeP
       workerRef.current = null;
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [props.src, props.kind, props.sizeBytes, props.allowLargeFile]);
+  }, [props.src, props.kind, props.sizeBytes, props.allowLargeFile, fingerprint]);
   const selectPage = (index: number) => {
     if (workbook && index !== selectedSheet.current) {
       selectedSheet.current = index;

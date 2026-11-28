@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeCrypto from "node:crypto";
 
 import type {
   FilesystemEntryMetadata,
@@ -8,19 +9,25 @@ import type {
   FilesystemGetMetadataResult,
   ProjectReadFileInput,
   ProjectReadFileResult,
+  ProjectWatchDrawnixInput,
   ProjectWriteFileInput,
   ProjectWriteFileResult,
+  ProjectAppendNoteInput,
 } from "@t3tools/contracts";
+import { ProjectAppendNoteError } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { isNetworkPath } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
@@ -28,6 +35,8 @@ import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
 import { fileHeaderMimeType } from "./fileHeaderMimeType.ts";
 import { toHostDrivePath } from "./hostDrivePath.ts";
+import { mergeDrawnix } from "./mergeDrawnix.ts";
+import { appendNoteMarkdown } from "./stairNoteMarkdown.ts";
 
 const PROJECT_READ_FILE_MAX_BYTES = 1024 * 1024;
 
@@ -112,13 +121,39 @@ export class WorkspaceBinaryFileError extends Schema.TaggedError<WorkspaceBinary
   }
 }
 
+class WorkspaceFileRevisionConflict extends Schema.TaggedError<WorkspaceFileRevisionConflict>()(
+  "WorkspaceFileRevisionConflict",
+  { relativePath: Schema.String },
+) {
+  override get message(): string {
+    return "The file changed on disk. Reload it before saving.";
+  }
+}
+
+class WorkspaceFileTooLargeError extends Schema.TaggedError<WorkspaceFileTooLargeError>()(
+  "WorkspaceFileTooLargeError",
+  { relativePath: Schema.String, resolvedPath: Schema.String, maxBytes: Schema.Number },
+) {
+  override get message(): string {
+    return `Workspace file '${this.relativePath}' exceeds the ${this.maxBytes}-byte preview limit.`;
+  }
+}
+
 export const WorkspaceFileSystemError = Schema.Union([
   WorkspaceFileSystemOperationError,
   WorkspaceFilePathEscapeError,
   WorkspacePathNotFileError,
   WorkspaceBinaryFileError,
+  WorkspaceFileRevisionConflict,
+  WorkspaceFileTooLargeError,
 ]);
 export type WorkspaceFileSystemError = typeof WorkspaceFileSystemError.Type;
+const isWorkspaceFileRevisionConflict = Schema.is(WorkspaceFileRevisionConflict);
+
+type WorkspaceWriteError =
+  | WorkspaceFileSystemError
+  | WorkspacePaths.WorkspacePathOutsideRootError
+  | KnownWorkspaces.UnknownWorkspaceError;
 
 export class WorkspaceFileSystem extends Context.Service<
   WorkspaceFileSystem,
@@ -133,11 +168,18 @@ export class WorkspaceFileSystem extends Context.Service<
       ProjectReadFileResult,
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
     >;
+    readonly watchDrawnix: (
+      input: ProjectWatchDrawnixInput,
+    ) => Stream.Stream<string, WorkspaceWriteError>;
     /** Writes inside a known workspace only. */
     readonly writeFile: (
       input: ProjectWriteFileInput,
+    ) => Effect.Effect<ProjectWriteFileResult, WorkspaceWriteError>;
+    readonly appendNote: (
+      input: ProjectAppendNoteInput & { readonly cwd: string },
     ) => Effect.Effect<
       ProjectWriteFileResult,
+      | ProjectAppendNoteError
       | WorkspaceFileSystemError
       | WorkspacePaths.WorkspacePathOutsideRootError
       | KnownWorkspaces.UnknownWorkspaceError
@@ -146,6 +188,34 @@ export class WorkspaceFileSystem extends Context.Service<
 >()("t3/workspace/WorkspaceFileSystem") {}
 
 const UTF8_BOM = "\uFEFF";
+
+function contentRevision(contents: string): string {
+  return NodeCrypto.createHash("sha256")
+    .update(contents.startsWith(UTF8_BOM) ? contents.slice(1) : contents)
+    .digest("hex");
+}
+
+function sameFileState(expected: NodeFS.BigIntStats, actual: NodeFS.BigIntStats | null): boolean {
+  return (
+    actual?.isFile() === true &&
+    actual.dev === expected.dev &&
+    actual.ino === expected.ino &&
+    actual.ctimeNs === expected.ctimeNs &&
+    actual.mtimeNs === expected.mtimeNs &&
+    actual.size === expected.size
+  );
+}
+
+async function restoreFileContents(file: NodeFSP.FileHandle, contents: string) {
+  const bytes = Buffer.from(contents);
+  for (let offset = 0; offset < bytes.length;) {
+    const { bytesWritten } = await file.write(bytes, offset, bytes.length - offset, offset);
+    if (bytesWritten === 0) throw new Error("Could not restore the original file contents.");
+    offset += bytesWritten;
+  }
+  await file.truncate(bytes.length);
+  await file.sync();
+}
 
 async function startsWithUtf8Bom(filePath: string): Promise<boolean> {
   const handle = await NodeFSP.open(
@@ -169,12 +239,15 @@ async function startsWithUtf8Bom(filePath: string): Promise<boolean> {
 /** @public */
 export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
+  const platform = yield* HostProcess.Platform;
   const path = yield* Path.Path;
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
   const knownWorkspaces = yield* KnownWorkspaces.KnownWorkspaces;
   const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
   const isServerInternalPath = yield* makeIsServerInternalPath;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const writeLocks = yield* KeyedLock.make<string>();
+  const drawnixWrites = yield* PubSub.sliding<{ path: string; revision: string }>(64);
 
   const toHostPath = (requestedPath: string) =>
     toHostDrivePath(requestedPath).pipe(
@@ -501,6 +574,7 @@ export const make = Effect.gen(function* () {
             byteLength: truncated ? stat.size : offset,
             truncated,
             ...(target.outsideRoot ? { readOnly: true } : {}),
+            ...(input.includeRevision && !truncated ? { revision: contentRevision(contents) } : {}),
           };
         }),
       (handle) =>
@@ -523,7 +597,7 @@ export const make = Effect.gen(function* () {
 
   // Resolve existing ancestors and reject dangling links so creation cannot follow symlinks outside root.
   const resolveWriteTarget = Effect.fn("WorkspaceFileSystem.resolveWriteTarget")(function* (
-    input: ProjectWriteFileInput,
+    input: Pick<ProjectWriteFileInput, "cwd" | "relativePath">,
   ) {
     const target = yield* workspacePaths.resolveRelativePathWithinRoot({
       workspaceRoot: input.cwd,
@@ -591,7 +665,8 @@ export const make = Effect.gen(function* () {
     if (
       !isInsideRealRoot(realWorkspaceRoot, realTargetPath) ||
       (yield* inGitFolder(realTargetPath)) ||
-      (yield* inGitFolder(namedTargetPath))
+      (yield* inGitFolder(namedTargetPath)) ||
+      (yield* isServerInternalPath(realTargetPath))
     ) {
       return yield* new WorkspaceFilePathEscapeError({
         workspaceRoot: input.cwd,
@@ -603,21 +678,72 @@ export const make = Effect.gen(function* () {
     return { relativePath: target.relativePath, realTargetPath };
   });
 
-  const writeFile: WorkspaceFileSystem["Service"]["writeFile"] = Effect.fn(
-    "WorkspaceFileSystem.writeFile",
-  )(function* (input) {
-    yield* knownWorkspaces.assertContains(input.cwd);
-    const target = yield* resolveWriteTarget(input);
+  const writeTarget = Effect.fn("WorkspaceFileSystem.writeTarget")(function* (
+    input: ProjectWriteFileInput,
+    target: { readonly relativePath: string; readonly realTargetPath: string },
+    options?: { readonly overwriteInPlace: boolean },
+  ) {
     const realTargetPath = target.realTargetPath;
+    const expectedRevision = input.expectedRevision;
+    const conflict = () => new WorkspaceFileRevisionConflict({ relativePath: input.relativePath });
+    const writeError = (cause: unknown) =>
+      isWorkspaceFileRevisionConflict(cause)
+        ? cause
+        : new WorkspaceFileSystemOperationError({
+            workspaceRoot: input.cwd,
+            relativePath: input.relativePath,
+            resolvedPath: realTargetPath,
+            operationPath: realTargetPath,
+            operation: "write-file",
+            cause,
+          });
+    const readStat = () =>
+      NodeFSP.lstat(realTargetPath, { bigint: true }).catch((cause: NodeJS.ErrnoException) => {
+        if (cause.code === "ENOENT") return null;
+        throw cause;
+      });
+    const openForWrite = () =>
+      NodeFSP.open(
+        realTargetPath,
+        NodeFS.constants.O_WRONLY |
+          (NodeFS.constants.O_NOFOLLOW ?? 0) |
+          (NodeFS.constants.O_NONBLOCK ?? 0),
+      ).catch((cause: NodeJS.ErrnoException) => {
+        if (cause.code === "ENOENT" || cause.code === "ELOOP") throw conflict();
+        throw cause;
+      });
+    const current =
+      expectedRevision === undefined
+        ? null
+        : yield* Effect.tryPromise({ try: readStat, catch: writeError });
+    if (
+      (expectedRevision === null && current !== null) ||
+      (typeof expectedRevision === "string" && !current?.isFile())
+    )
+      return yield* conflict();
+    const linkedFile = current && current.nlink > 1n ? current : null;
+    const overwriteInPlace = current !== null && options?.overwriteInPlace === true;
+    if (linkedFile && !overwriteInPlace)
+      return yield* writeError(
+        new Error("An atomic save would unlink this file from its other names."),
+      );
     const replacesFile = yield* fileSystem
       .exists(realTargetPath)
       .pipe(Effect.orElseSucceed(() => false));
     // readFile decodes the BOM away, so an editor save would otherwise drop it from the file.
-    const keepsBom =
-      replacesFile &&
-      !input.contents.startsWith(UTF8_BOM) &&
-      (yield* Effect.promise(() => startsWithUtf8Bom(realTargetPath)));
-    const contents = keepsBom ? UTF8_BOM + input.contents : input.contents;
+    const hasBom = replacesFile && (yield* Effect.promise(() => startsWithUtf8Bom(realTargetPath)));
+    const contents =
+      hasBom && !input.contents.startsWith(UTF8_BOM) ? UTF8_BOM + input.contents : input.contents;
+    if (
+      (/\.drawnix$/i.test(target.relativePath) || /\.drawnix$/i.test(realTargetPath)) &&
+      Buffer.byteLength(contents, "utf8") > PROJECT_READ_FILE_MAX_BYTES
+    ) {
+      return yield* new WorkspaceFileTooLargeError({
+        relativePath: target.relativePath,
+        resolvedPath: realTargetPath,
+        maxBytes: PROJECT_READ_FILE_MAX_BYTES,
+      });
+    }
 
     yield* fileSystem.makeDirectory(path.dirname(realTargetPath), { recursive: true }).pipe(
       Effect.mapError(
@@ -632,36 +758,242 @@ export const make = Effect.gen(function* () {
           }),
       ),
     );
-    yield* Effect.tryPromise({
-      // A symlink swapped in after the check is not followed. Windows lacks O_NOFOLLOW.
-      try: () =>
-        NodeFSP.writeFile(realTargetPath, contents, {
-          flag:
-            NodeFS.constants.O_WRONLY |
-            NodeFS.constants.O_CREAT |
-            NodeFS.constants.O_TRUNC |
-            (NodeFS.constants.O_NOFOLLOW ?? 0),
-        }),
-      catch: (cause) =>
-        new WorkspaceFileSystemOperationError({
-          workspaceRoot: input.cwd,
-          relativePath: input.relativePath,
-          resolvedPath: realTargetPath,
-          operationPath: realTargetPath,
-          operation: "write-file",
-          cause,
-        }),
-    });
+    const currentTarget = yield* resolveWriteTarget(input);
+    if (currentTarget.realTargetPath !== realTargetPath) {
+      return yield* conflict();
+    }
+    const write = (previousContents: string) =>
+      Effect.tryPromise({
+        try: async () => {
+          if (overwriteInPlace) {
+            // Ordinary saves keep the existing inode and check its revision before overwriting it.
+            const handle = await openForWrite();
+            try {
+              if (!sameFileState(current, await handle.stat({ bigint: true }))) throw conflict();
+              try {
+                await handle.writeFile(contents);
+                await handle.truncate(Buffer.byteLength(contents, "utf8"));
+                await handle.sync();
+              } catch (cause) {
+                try {
+                  await restoreFileContents(
+                    handle,
+                    hasBom ? UTF8_BOM + previousContents : previousContents,
+                  );
+                } catch (restoreError) {
+                  throw new AggregateError(
+                    [cause, restoreError],
+                    "The write failed and the original file contents could not be restored.",
+                  );
+                }
+                throw cause;
+              }
+            } finally {
+              await handle.close();
+            }
+            return;
+          }
+          if (expectedRevision !== undefined) {
+            const parent = path.dirname(realTargetPath);
+            const staging = await NodeFSP.mkdtemp(path.join(parent, ".stair-save-"));
+            try {
+              const file = path.join(staging, "contents");
+              const handle = await NodeFSP.open(
+                file,
+                "wx",
+                current ? Number(current.mode) : undefined,
+              );
+              try {
+                await handle.writeFile(contents);
+                if (current && platform !== "win32") {
+                  const staged = await handle.stat({ bigint: true });
+                  if (staged.uid !== current.uid || staged.gid !== current.gid)
+                    await handle.chown(Number(current.uid), Number(current.gid));
+                  await handle.chmod(Number(current.mode));
+                }
+                await handle.sync();
+              } finally {
+                await handle.close();
+              }
+              if ((await NodeFSP.realpath(parent)) !== parent) throw conflict();
+              if (expectedRevision === null) {
+                await NodeFSP.link(file, realTargetPath).catch((cause: NodeJS.ErrnoException) => {
+                  if (cause.code === "EEXIST") throw conflict();
+                  throw cause;
+                });
+              } else {
+                if (!current) throw conflict();
+                // Rename only needs directory access. Check that the file itself allows writing.
+                await (await openForWrite()).close();
+                if (!sameFileState(current, await readStat())) throw conflict();
+                await NodeFSP.rename(file, realTargetPath);
+              }
+            } finally {
+              await NodeFSP.rm(staging, { recursive: true, force: true }).catch(() => undefined);
+            }
+            return;
+          }
+          // A symlink swapped in after the check is not followed. Windows lacks O_NOFOLLOW.
+          await NodeFSP.writeFile(realTargetPath, contents, {
+            flag:
+              NodeFS.constants.O_WRONLY |
+              NodeFS.constants.O_CREAT |
+              NodeFS.constants.O_TRUNC |
+              (NodeFS.constants.O_NOFOLLOW ?? 0),
+          });
+        },
+        catch: writeError,
+      }).pipe(Effect.uninterruptible);
+    const verifiedWrite =
+      expectedRevision === undefined
+        ? write("")
+        : readFile({
+            cwd: input.cwd,
+            relativePath: input.relativePath,
+            allowMissing: true,
+            includeRevision: true,
+          }).pipe(
+            Effect.flatMap((loaded) =>
+              (loaded.exists === false ? null : loaded.revision) === expectedRevision
+                ? write(loaded.contents)
+                : Effect.fail(conflict()),
+            ),
+          );
+    // A path lock does not serialize saves through two names of the same inode.
+    yield* linkedFile
+      ? writeLocks.withLock(`inode:${linkedFile.dev}:${linkedFile.ino}`, verifiedWrite)
+      : verifiedWrite;
     // Editor autosave overwrites existing files, which leaves the indexed paths unchanged, and
     // fff's watcher applies the new contents on its own. A forced rescan re-walks the whole
     // workspace, and the save would wait for it.
     if (!replacesFile) {
       yield* workspaceEntries.refresh(input.cwd);
     }
-    return { relativePath: target.relativePath };
+    return {
+      relativePath: target.relativePath,
+      ...(input.expectedRevision !== undefined ? { revision: contentRevision(contents) } : {}),
+    };
   });
 
-  return WorkspaceFileSystem.of({ getMetadata, readFile, writeFile });
+  const writeFile: WorkspaceFileSystem["Service"]["writeFile"] = Effect.fn(
+    "WorkspaceFileSystem.writeFile",
+  )(function* (input) {
+    yield* knownWorkspaces.assertContains(input.cwd);
+    const target = yield* resolveWriteTarget(input);
+    const isDrawnix = /\.drawnix$/i.test(target.realTargetPath);
+    return yield* writeLocks.withLock(
+      target.realTargetPath,
+      Effect.gen(function* () {
+        const base = input.drawnixBaseContents;
+        let contents = input.contents;
+        let expectedRevision = input.expectedRevision;
+        if (base !== undefined) {
+          const conflict = new WorkspaceFileRevisionConflict({ relativePath: target.relativePath });
+          if (
+            !isDrawnix ||
+            !/\.drawnix$/i.test(input.relativePath) ||
+            typeof expectedRevision !== "string" ||
+            Buffer.byteLength(contents, "utf8") > PROJECT_READ_FILE_MAX_BYTES ||
+            Buffer.byteLength(base, "utf8") > PROJECT_READ_FILE_MAX_BYTES
+          )
+            return yield* conflict;
+          const saved = yield* readFile({
+            cwd: input.cwd,
+            relativePath: input.relativePath,
+            allowMissing: true,
+            includeRevision: true,
+          });
+          if (!saved.revision || saved.truncated) return yield* conflict;
+          const merged = mergeDrawnix(base, contents, saved.contents);
+          if (merged === null || Buffer.byteLength(merged, "utf8") > PROJECT_READ_FILE_MAX_BYTES)
+            return yield* conflict;
+          contents = merged;
+          expectedRevision = saved.revision;
+        }
+        const written = yield* writeTarget(
+          { ...input, contents, ...(expectedRevision === undefined ? {} : { expectedRevision }) },
+          target,
+          { overwriteInPlace: !isDrawnix },
+        );
+        if (isDrawnix)
+          yield* PubSub.publish(drawnixWrites, {
+            path: target.realTargetPath,
+            revision: written.revision ?? contentRevision(contents),
+          });
+        return contents === input.contents ? written : { ...written, mergedContents: contents };
+      }),
+    );
+  });
+
+  const watchDrawnix: WorkspaceFileSystem["Service"]["watchDrawnix"] = (input) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        yield* knownWorkspaces.assertContains(input.cwd);
+        const target = yield* resolveWriteTarget(input);
+        if (!/\.drawnix$/i.test(input.relativePath) || !/\.drawnix$/i.test(target.realTargetPath))
+          return yield* new WorkspacePathNotFileError({
+            workspaceRoot: input.cwd,
+            relativePath: input.relativePath,
+            resolvedPath: target.realTargetPath,
+          });
+        const subscription = yield* PubSub.subscribe(drawnixWrites);
+        return Stream.concat(
+          Stream.make(""),
+          Stream.fromSubscription(subscription).pipe(
+            Stream.filter((change) => change.path === target.realTargetPath),
+            Stream.map((change) => change.revision),
+          ),
+        );
+      }),
+    );
+
+  const appendNote: WorkspaceFileSystem["Service"]["appendNote"] = Effect.fn(
+    "WorkspaceFileSystem.appendNote",
+  )(function* (input) {
+    if (!/\.(?:md|markdown)$/i.test(input.relativePath)) {
+      return yield* new ProjectAppendNoteError({ failure: "invalid_target" });
+    }
+    yield* knownWorkspaces.assertContains(input.cwd);
+    const target = yield* resolveWriteTarget(input);
+    if (!/\.(?:md|markdown)$/i.test(target.realTargetPath))
+      return yield* new ProjectAppendNoteError({ failure: "invalid_target" });
+    return yield* writeLocks.withLock(
+      target.realTargetPath,
+      Effect.gen(function* () {
+        const current = yield* readFile({
+          cwd: input.cwd,
+          relativePath: input.relativePath,
+          allowMissing: true,
+          includeRevision: true,
+        });
+        if (current.exists === false && !input.create) {
+          return yield* new ProjectAppendNoteError({ failure: "missing" });
+        }
+        if (current.truncated) return yield* new ProjectAppendNoteError({ failure: "too_large" });
+        const contents = appendNoteMarkdown(current.contents, input.quote, input.requestId);
+        if (contents === current.contents) {
+          return {
+            relativePath: target.relativePath,
+            ...(current.revision ? { revision: current.revision } : {}),
+          };
+        }
+        if (Buffer.byteLength(contents, "utf8") > PROJECT_READ_FILE_MAX_BYTES) {
+          return yield* new ProjectAppendNoteError({ failure: "too_large" });
+        }
+        return yield* writeTarget(
+          {
+            cwd: input.cwd,
+            relativePath: input.relativePath,
+            contents,
+            expectedRevision: current.revision ?? null,
+          },
+          target,
+        );
+      }),
+    );
+  });
+
+  return WorkspaceFileSystem.of({ getMetadata, readFile, watchDrawnix, writeFile, appendNote });
 });
 
 export const layer = Layer.effect(WorkspaceFileSystem, make);

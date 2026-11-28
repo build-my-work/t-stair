@@ -23,6 +23,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
 
 import { ensureLocalApi } from "../../localApi";
+import { APP_LINK_SCHEME } from "../../branding";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -48,6 +49,12 @@ import {
 } from "./CodexSetupSection.logic";
 
 const noop = () => undefined;
+
+function currentProviderReturnUrl() {
+  const url = new URL(window.location.href);
+  if (APP_LINK_SCHEME) url.protocol = `${APP_LINK_SCHEME}:`;
+  return url;
+}
 
 interface CodexSetupSectionProps {
   readonly environmentId: EnvironmentId;
@@ -173,7 +180,7 @@ function ManagedCodexSetup({
   const importProfile = useAtomCommand(serverEnvironment.chatGptImportProfile, options);
   const clientCallback = !handoff && prefersClientCallback(local);
   const remoteWeb = clientCallback && !window.desktopBridge;
-  const returnUrl = new URL(window.location.href);
+  const returnUrl = currentProviderReturnUrl();
   if (returnUrl.pathname === "/welcome") returnUrl.hash = `agents:${environmentId}`;
   if (returnUrl.pathname === "/settings/providers")
     returnUrl.searchParams.set("instanceId", instanceId);
@@ -356,7 +363,7 @@ function ManagedCodexSetup({
     if (pendingRef.current) return;
     setTransferFailed(false);
     setRequestedMethodId(methodId);
-    const returnUrl = new URL(window.location.href);
+    const returnUrl = currentProviderReturnUrl();
     if (returnUrl.pathname === "/welcome") returnUrl.hash = `agents:${environmentId}`;
     if (returnUrl.pathname === "/settings/providers")
       returnUrl.searchParams.set("instanceId", instanceId);

@@ -94,6 +94,7 @@ export function observeAssistantCitationCommentSource({
 export interface AssistantCitationRequest {
   citation: AssistantCitation;
   key: string;
+  userMessage?: boolean;
 }
 
 /** Navigation owns activation state across virtual row remounts. */
@@ -354,6 +355,7 @@ export function AssistantCitationSource({
   itemKey,
   request,
   listRef,
+  userMessage = false,
   children,
 }: {
   messageId: MessageId;
@@ -361,6 +363,7 @@ export function AssistantCitationSource({
   itemKey: string;
   request: AssistantCitationTarget | null;
   listRef: RefObject<LegendListRef | null>;
+  userMessage?: boolean;
   children: ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -368,16 +371,24 @@ export function AssistantCitationSource({
   useEffect(() => {
     const root = rootRef.current;
     const list = listRef.current;
-    if (!root || !list || !request || request.citation.messageId !== messageId) return;
+    if (
+      !root ||
+      !list ||
+      !request ||
+      request.citation.messageId !== messageId ||
+      Boolean(request.userMessage) !== userMessage
+    )
+      return;
     return observeAssistantCitationSource({ root, itemKey, request, list });
-  }, [itemKey, listRef, messageId, request]);
+  }, [itemKey, listRef, messageId, request, userMessage]);
 
   return (
     <div
       ref={rootRef}
       tabIndex={-1}
       className="outline-none"
-      data-assistant-citation-source={messageId}
+      data-assistant-citation-source={userMessage ? undefined : messageId}
+      data-stair-user-citation-source={userMessage ? messageId : undefined}
       data-assistant-citation-environment={threadRef?.environmentId}
       data-assistant-citation-thread={threadRef?.threadId}
     >

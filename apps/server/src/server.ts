@@ -167,6 +167,9 @@ import * as TaskFolders from "./workspace/TaskFolders.ts";
 import * as TaskFolderStore from "./workspace/TaskFolderStore.ts";
 import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
+import * as ProjectNotes from "./project/ProjectNotes.ts";
+import * as ReaderState from "./project/ReaderState.ts";
+import * as MindmapFiles from "./project/MindmapFiles.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as VcsAutomaticFetchInterval from "./vcs/VcsAutomaticFetchInterval.ts";
@@ -603,6 +606,16 @@ const layerWorkspace = Layer.mergeAll(
   WorkspacePaths.layer,
   layerWorkspaceEntries,
   layerWorkspaceFileSystem,
+  Layer.mergeAll(ReaderState.layer, MindmapFiles.layer, ProjectNotes.layer).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        layerWorkspaceFileSystem,
+        ProjectStore.layer,
+        ProjectionStoreV2.layer,
+        WorkspacePaths.layer,
+      ),
+    ),
+  ),
   WorkspaceFolders.layer.pipe(
     Layer.provide(Layer.mergeAll(ProjectStore.layer, TaskFolderStore.layer, GitVcsDriver.layer)),
   ),

@@ -1,6 +1,6 @@
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { CheckIcon, MessageSquareIcon } from "lucide-react";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
@@ -18,23 +18,28 @@ type ThreadShell = ReturnType<typeof useVisibleThreadShells>[number];
 /** Search over an environment's unarchived threads, to link one to a pull request or an issue. */
 export function ThreadLinkPicker({
   environmentId,
+  projectId,
   pending,
   isLinked,
   onSelect,
 }: {
   environmentId: EnvironmentId;
+  projectId?: ProjectId;
   pending: boolean;
-  isLinked: (thread: ThreadShell) => boolean;
+  isLinked?: (thread: ThreadShell) => boolean;
   onSelect: (threadId: ThreadId) => void;
 }) {
   const gt = useGT();
   const threads = useVisibleThreadShells();
   const projects = useProjects();
-  const otherEnvironmentIds = useConnectedEnvironmentIds().filter((id) => id !== environmentId);
+  const otherEnvironmentIds = useConnectedEnvironmentIds().filter((id) => projectId === undefined && id !== environmentId);
   const environmentLabel = useEnvironment(environmentId)?.label ?? gt`this environment`;
   const [query, setQuery] = useState("");
   // Mounts older settled threads matching the query, which shells may leave out.
-  const localSearch = useThreadSearch([environmentId], query, { titlesOnly: true });
+  const localSearch = useThreadSearch([environmentId], query, {
+    titlesOnly: true,
+    ...(projectId === undefined ? {} : { projectIds: [projectId] }),
+  });
   const otherSearch = useThreadSearch(otherEnvironmentIds, query, { titlesOnly: true });
   const projectNames = new Map(
     projects.map((project) => [
@@ -46,9 +51,11 @@ export function ThreadLinkPicker({
     projectNames.get(scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId)));
   const matches = threadLinkMatcher(query);
   const { candidates, matchesElsewhere } = threadLinkCandidates(
-    filterSearchableThreads(threads),
+    filterSearchableThreads(threads).filter(
+      (thread) => projectId === undefined || thread.projectId === projectId,
+    ),
     environmentId,
-    (thread) => matches(`${thread.title} ${projectNameFor(thread) ?? ""}`),
+    (thread) => matches(projectId === undefined ? `${thread.title} ${projectNameFor(thread) ?? ""}` : thread.title),
   );
   // An older match elsewhere only reaches the shells once its environment's search answers.
   const searchStatus = localSearch.isPending
@@ -60,7 +67,7 @@ export function ThreadLinkPicker({
         : null;
   return (
     <Command mode="none" value={query} onValueChange={setQuery} aria-label={gt`Choose a thread`}>
-      <CommandInput placeholder={gt`Search threads or projects...`} disabled={pending} />
+      <CommandInput placeholder={projectId === undefined ? gt`Search threads or projects...` : gt`Search threads`} disabled={pending} />
       <CommandList className="max-h-80 overflow-y-auto">
         {candidates.length === 0 ? (
           <div role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">
@@ -83,8 +90,8 @@ export function ThreadLinkPicker({
           </div>
         ) : (
           candidates.map((thread) => {
-            const linked = isLinked(thread);
-            const projectName = projectNameFor(thread);
+            const linked = isLinked?.(thread) ?? false;
+            const projectName = projectId === undefined ? projectNameFor(thread) : undefined;
             return (
               <CommandItem
                 key={thread.id}

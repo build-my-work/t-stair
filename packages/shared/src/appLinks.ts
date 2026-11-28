@@ -1,3 +1,5 @@
+export const STAIR_DESKTOP_LINK_SCHEME = "tstair";
+
 /** Schemes the browser engine loads itself; every other scheme names an app the OS opens. */
 const BROWSER_PROTOCOLS = [
   "about:",

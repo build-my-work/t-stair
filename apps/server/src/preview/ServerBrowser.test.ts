@@ -3206,6 +3206,126 @@ it.live("a click on a native select offers its options to the viewer and takes i
   ).pipe(Effect.provide(layer)),
 );
 
+it.live("captures the streamed page selection and rejects a previous document's offer", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { page, viewer, output, evaluate } = yield* realSelectPage("");
+      const url = "https://stair-fixture.example/reading";
+      yield* Effect.promise(async () => {
+        await page.route(url, (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: '<title>Reading</title><p style="position:absolute;left:10px;top:5px">One: A selected passage ends.</p><p>Another A selected passage elsewhere.</p>',
+          }),
+        );
+        await page.goto(url);
+      });
+      const offer = (id: string) =>
+        Effect.gen(function* () {
+          yield* evaluate(`(() => {
+            const range = document.createRange();
+            const node = document.querySelector("p").firstChild;
+            range.setStart(node, 5);
+            range.setEnd(node, 23);
+            getSelection().removeAllRanges();
+            getSelection().addRange(range);
+          })()`);
+          yield* viewer.input({ type: "offerQuotation", id, x: 60, y: 22 });
+          expect(yield* output("quotationOffer")).toEqual([
+            { _tag: "quotationOffer", id, available: true },
+          ]);
+        });
+      const id = "1cefe0f7-f610-4358-a6f7-713e6907815d";
+      yield* offer(id);
+      yield* viewer.input({ type: "takeQuotation", id });
+      expect(yield* output("quotation")).toEqual([
+        {
+          _tag: "quotation",
+          id,
+          selection: {
+            text: "A selected passage",
+            source: {
+              kind: "web",
+              url,
+              title: "Reading",
+              anchor: { prefix: "One:", suffix: "ends." },
+            },
+          },
+        },
+      ]);
+      yield* offer(id);
+      yield* Effect.promise(() => page.reload());
+      yield* viewer.input({ type: "takeQuotation", id });
+      expect(yield* output("quotation")).toEqual([{ _tag: "quotation", id, selection: null }]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live.each(["https://reader.example", "https://embedded.example"])(
+  "captures an iframe quotation from %s and expires it on frame reload",
+  (origin) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { page, viewer, output } = yield* realSelectPage("");
+        const topUrl = "https://reader.example/page";
+        const frameUrl = `${origin}/article`;
+        const passage = "Selected from an embedded article.";
+        const point = yield* Effect.promise(async () => {
+          await page.route(topUrl, (route) =>
+            route.fulfill({
+              contentType: "text/html",
+              body: `<iframe name="article" src="${frameUrl}" style="position:absolute;left:50px;top:420px;border:8px solid gray;transform:scale(1.2)"></iframe><div style="height:2000px"></div>`,
+            }),
+          );
+          await page.route(frameUrl, (route) =>
+            route.fulfill({
+              contentType: "text/html",
+              body: `<title>Embedded article</title><p>${passage}</p>`,
+            }),
+          );
+          await page.goto(topUrl);
+          await page.evaluate("scrollTo(0, 320)");
+          const frame = page.frame({ name: "article" })!;
+          await frame.evaluate(`(() => {
+            const range = document.createRange();
+            range.selectNodeContents(document.querySelector("p"));
+            getSelection()?.removeAllRanges();
+            getSelection()?.addRange(range);
+          })()`);
+          const box = (await frame.locator("p").boundingBox())!;
+          return { x: box.x + 16, y: box.y + box.height / 2 };
+        });
+        const id = "64aa27b9-0513-40c4-8c72-4fd2db068082";
+        yield* viewer.input({ type: "offerQuotation", id, x: 12, y: point.y });
+        expect(yield* output("quotationOffer")).toEqual([
+          { _tag: "quotationOffer", id, available: false },
+        ]);
+        const offer = Effect.gen(function* () {
+          yield* viewer.input({ type: "offerQuotation", id, ...point });
+          expect(yield* output("quotationOffer")).toEqual([
+            { _tag: "quotationOffer", id, available: true },
+          ]);
+        });
+        yield* offer;
+        yield* viewer.input({ type: "takeQuotation", id });
+        expect(yield* output("quotation")).toEqual([
+          {
+            _tag: "quotation",
+            id,
+            selection: {
+              text: passage,
+              source: { kind: "web", url: frameUrl, title: "Embedded article" },
+            },
+          },
+        ]);
+        yield* offer;
+        yield* Effect.promise(() => page.frame({ name: "article" })!.goto(frameUrl));
+        yield* viewer.input({ type: "takeQuotation", id });
+        expect(yield* output("quotation")).toEqual([{ _tag: "quotation", id, selection: null }]);
+      }),
+    ).pipe(Effect.provide(layer)),
+);
+
 it.effect("a desktop tab reports the size the desktop draws after a resize", () =>
   Effect.scoped(
     Effect.gen(function* () {

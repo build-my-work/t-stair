@@ -1,3 +1,9 @@
+export const STAIR_MAC_APP = {
+  name: "t stair",
+  bundleId: "com.tstair.desktop",
+  iconPng: "assets/stair/macos.png",
+} as const;
+
 export const BRAND_ASSET_PATHS = {
   developmentIconComposerProject: "assets/dev/app-icon.icon",
   developmentIosIconPng: "assets/dev/blueprint-ios-1024.png",

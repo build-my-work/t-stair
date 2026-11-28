@@ -3,7 +3,14 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, RunId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  RunId,
+  ThreadId,
+  type ProjectId,
+  type ScopedThreadRef,
+  type StairBookLocator,
+} from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -49,6 +56,15 @@ export interface DeviceTabTarget {
   name: string;
 }
 
+export interface BookQuotation {
+  readonly id: string;
+  readonly text: string;
+  readonly locator: StairBookLocator;
+  readonly revision: string | undefined;
+  readonly projectId: ProjectId;
+  readonly workspaceRoot: string;
+}
+
 export type RightPanelSurface =
   | { id: `browser:${string}`; kind: "preview"; resourceId: string }
   | { id: "browser:new"; kind: "preview"; resourceId: null }
@@ -69,12 +85,14 @@ export type RightPanelSurface =
       folderTrail?: string;
     }
   | {
-      id: `file:${string}` | `attachment:${string}`;
+      id: `file:${string}` | `project-file:${string}` | `attachment:${string}`;
       kind: "file";
       relativePath: string;
       revealLine: number | null;
       revealRequestId: number;
       tabMode?: "preview";
+      bookQuotation?: BookQuotation;
+      projectRoot?: true;
       attachment?: ChatFileAttachment;
       /** Deepest workspace path retained for navigating back down after moving up. */
       folderTrail?: string;
@@ -224,7 +242,10 @@ interface RightPanelStoreState {
     relativePath: string,
     line?: number,
     tabMode?: FileTabMode,
+    root?: "project" | "thread",
+    bookQuotation?: BookQuotation,
   ) => void;
+  settleFileQuotation: (ref: ScopedThreadRef, id: string) => boolean;
   keepFile: (ref: ScopedThreadRef, relativePath: string) => void;
   /** Moves in place; "" opens the root explorer. folderTrail keeps the return path; keepSource opens beside the source. */
   navigateFolder: (
@@ -388,13 +409,17 @@ const fileSurface = (
   revealLine: number | null,
   revealRequestId: number,
   tabMode?: FileTabMode,
+  root?: "project" | "thread",
+  bookQuotation?: BookQuotation,
 ): FileSurface => ({
-  id: `file:${relativePath}`,
+  id: `${root === "project" ? "project-file" : "file"}:${relativePath}`,
   kind: "file",
   relativePath,
   revealLine,
   revealRequestId,
   ...(tabMode === "preview" ? { tabMode: "preview" } : {}),
+  ...(root === "project" ? { projectRoot: true } : {}),
+  ...(bookQuotation ? { bookQuotation } : {}),
 });
 
 const attachmentSurface = (attachment: ChatFileAttachment): RightPanelSurface => ({
@@ -500,6 +525,10 @@ export function pullRequestSurface(target: {
 
 /** A pending link belongs to the click that made it, not to a reload or a reopen. */
 const withoutReveal = (surface: RightPanelSurface): RightPanelSurface => {
+  if (surface.kind === "file" && surface.bookQuotation) {
+    const { bookQuotation: _pending, ...rest } = surface;
+    return rest;
+  }
   if (surface.kind !== "pull-request" || surface.revealUrl === undefined) return surface;
   const { revealUrl: _pending, ...rest } = surface;
   return rest;
@@ -524,7 +553,21 @@ const updateThreadStateMap = (
   updater: (current: ThreadRightPanelState) => ThreadRightPanelState,
 ): Record<string, ThreadRightPanelState> => {
   const current = byThreadKey[threadKey] ?? EMPTY_THREAD_STATE;
-  const next = updater(current);
+  let next = updater(current);
+  if (!next.isOpen || next.activeSurfaceId !== current.activeSurfaceId) {
+    const pendingFile = next.surfaces.find(
+      (surface) =>
+        surface.id === current.activeSurfaceId && surface.kind === "file" && surface.bookQuotation,
+    );
+    if (pendingFile) {
+      next = {
+        ...next,
+        surfaces: next.surfaces.map((surface) =>
+          surface === pendingFile ? withoutReveal(surface) : surface,
+        ),
+      };
+    }
+  }
   if (
     !next.isOpen &&
     next.activeSurfaceId === null &&
@@ -615,6 +658,30 @@ export function hostRightPanel(guest: ScopedThreadRef, host: ScopedThreadRef): (
 /** The thread whose panel shows `ref`'s panel actions, so it also owns their browser tabs. */
 export function rightPanelHostRef(ref: ScopedThreadRef): ScopedThreadRef {
   return panelHosts.get(scopedThreadKey(ref)) ?? ref;
+}
+
+/** Checks whether an async action still owns the panel it started in. */
+export function trackRightPanelUserAction(
+  ref: ScopedThreadRef,
+  options?: { readonly opensThread: boolean },
+): () => boolean {
+  const panel = rightPanelHostRef(ref);
+  const panelKey = scopedThreadKey(panel);
+  const threadKey = scopedThreadKey(ref);
+  const { markUserAction } = useRightPanelStore.getState();
+  const revision = markUserAction(panel);
+  // A side chat gets its own panel when navigation opens it as a full thread.
+  const threadRevision =
+    options?.opensThread && threadKey !== panelKey ? markUserAction(ref) : null;
+  return () => {
+    const currentPanel = scopedThreadKey(rightPanelHostRef(ref));
+    const { getUserActionRevision } = useRightPanelStore.getState();
+    return (
+      (currentPanel === panelKey || (threadRevision !== null && currentPanel === threadKey)) &&
+      getUserActionRevision(panel) === revision &&
+      (threadRevision === null || getUserActionRevision(ref) === threadRevision)
+    );
+  };
 }
 
 const userAction = (
@@ -792,7 +859,7 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                           : 0;
                       const { tabMode, ...rest } = surface;
                       return [
-                        {
+                        withoutReveal({
                           ...rest,
                           revealLine,
                           revealRequestId,
@@ -802,7 +869,7 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                           rest.id.startsWith("file:")
                             ? { tabMode: "preview" as const }
                             : {}),
-                        },
+                        }),
                       ];
                     }
                     if (surface.kind === "pull-request") {
@@ -1257,7 +1324,25 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             ),
           }));
         }),
-      openFile: (ref, requestedPath, line, tabMode = "kept") =>
+      settleFileQuotation: (ref, id) => {
+        let settled = false;
+        set((state) => {
+          const threadKey = scopedThreadKey(rightPanelHostRef(ref));
+          const current = state.byThreadKey[threadKey];
+          if (!current?.isOpen) return state;
+          const surface = current.surfaces.find((entry) => entry.id === current.activeSurfaceId);
+          if (surface?.kind !== "file" || surface.bookQuotation?.id !== id) return state;
+          settled = true;
+          return automaticUpdate(state, threadKey, (current) => ({
+            ...current,
+            surfaces: current.surfaces.map((entry) =>
+              entry === surface ? withoutReveal(entry) : entry,
+            ),
+          }));
+        });
+        return settled;
+      },
+      openFile: (ref, requestedPath, line, tabMode = "kept", root, bookQuotation) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
             if (requestedPath === ".") {
@@ -1267,17 +1352,21 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             const withoutStandaloneExplorer = current.surfaces.filter(
               (surface) => surface.kind !== "files",
             );
-            const surfaceId = `file:${relativePath}` as const;
+            const surfaceId =
+              `${root === "project" ? "project-file" : "file"}:${relativePath}` as const;
             const existing = withoutStandaloneExplorer.find(
               (surface): surface is FileSurface =>
                 surface.id === surfaceId && surface.kind === "file",
             );
-            const preview = tabMode === "preview" && (!existing || isPreviewFileSurface(existing));
+            const preview =
+              root !== "project" && tabMode === "preview" && (!existing || isPreviewFileSurface(existing));
             const surface = fileSurface(
               relativePath,
               normalizeRevealLine(line),
               ++lastFileRevealRequestId,
               preview ? "preview" : "kept",
+              root,
+              bookQuotation,
             );
             const previewIndex = preview
               ? withoutStandaloneExplorer.findIndex(isPreviewFileSurface)
@@ -1320,12 +1409,13 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           userAction(state, scopedThreadKey(ref), (current) => {
             const index = current.surfaces.findIndex((surface) => surface.id === surfaceId);
             if (index < 0) return current;
+            const source = current.surfaces[index]!;
+            const root = source.kind === "file" && source.projectRoot ? "project" : "thread";
             const trail = folderTrail === relativePath ? {} : { folderTrail };
             const target: RightPanelSurface =
-              relativePath === ""
+              relativePath === "" && root === "thread"
                 ? { ...singletonSurface("files"), ...trail }
-                : { ...fileSurface(relativePath, null, 1), ...trail };
-            const source = current.surfaces[index]!;
+                : { ...fileSurface(relativePath, null, ++lastFileRevealRequestId, "kept", root), ...trail };
             const existing = current.surfaces.some(
               (surface, i) => i !== index && surface.id === target.id,
             );

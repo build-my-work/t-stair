@@ -22,7 +22,9 @@ function setup() {
     unsaved: null as string | null,
     onWritable: [] as Array<() => void>,
   };
-  const persist = vi.fn<FileSaveSessionDeps["persist"]>(async () => AsyncResult.success(undefined));
+  const persist = vi.fn<FileSaveSessionDeps["persist"]>(async () =>
+    AsyncResult.success({ relativePath: target.relativePath }),
+  );
   const confirm = vi.fn((_target: FileSaveTarget, _contents: string) => true);
   const onPendingChange = vi.fn();
   const dismissFailure = vi.fn();
@@ -90,13 +92,33 @@ describe("file save sessions", () => {
     expect(h.writes()).toEqual([[target, "pending draft"]]);
   });
 
+  it("does not queue a draft that a retired session is still writing", async () => {
+    using h = setup();
+    let finishWrite = () => {};
+    h.persist.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishWrite = () => resolve(AsyncResult.success({ relativePath: target.relativePath }));
+        }),
+    );
+    const release = h.sessions.acquire(target, h.onPendingChange);
+    h.sessions.change(target, "draft");
+    h.state.unsaved = "draft";
+    release();
+    // A StrictMode ref replay reacquires while the flush is in flight.
+    h.sessions.acquire(target, h.onPendingChange);
+    finishWrite();
+    await vi.runAllTimersAsync();
+    expect(h.writes()).toEqual([[target, "draft"]]);
+  });
+
   it("writes a rejoining surface's edit last, over the released session's queued draft", async () => {
     using h = setup();
     let finishWrite = () => {};
     h.persist.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          finishWrite = () => resolve(AsyncResult.success(undefined));
+          finishWrite = () => resolve(AsyncResult.success({ relativePath: target.relativePath }));
         }),
     );
     const release = h.sessions.acquire(target, h.onPendingChange);

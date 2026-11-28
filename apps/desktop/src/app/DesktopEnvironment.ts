@@ -4,6 +4,8 @@ import type {
   DesktopRuntimeArch,
   DesktopRuntimeInfo,
 } from "@t3tools/contracts";
+import { STAIR_MAC_APP } from "../../../../scripts/lib/brand-assets.ts";
+import { STAIR_DESKTOP_LINK_SCHEME } from "@t3tools/shared/appLinks";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -149,6 +151,10 @@ const make = Effect.fn("desktop.environment.make")(function* (
   const homeDirectory = input.homeDirectory;
   const devServerUrl = config.devServerUrl;
   const isDevelopment = Option.isSome(devServerUrl);
+  const isStairMacApp = input.isPackaged && input.platform === "darwin" && !isDevelopment;
+  const t3Home = isStairMacApp
+    ? Option.orElse(config.t3Home, () => Option.some(path.join(homeDirectory, ".t-stair")))
+    : config.t3Home;
   const appDataDirectory =
     input.platform === "win32"
       ? Option.getOrElse(config.appDataDirectory, () =>
@@ -160,7 +166,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
   const baseDir = resolveDesktopBaseDir({
     homeDirectory,
     joinPath: path.join,
-    t3Home: config.t3Home,
+    t3Home,
   });
   const rootDir = path.resolve(input.dirname, "../../..");
   const appRoot = input.isPackaged ? input.appPath : rootDir;
@@ -168,16 +174,24 @@ const make = Effect.fn("desktop.environment.make")(function* (
     input.isPackaged && input.platform === "win32"
       ? path.join(input.resourcesPath, "server.asar")
       : appRoot;
-  const branding = resolveDesktopAppBranding({
+  const t3Branding = resolveDesktopAppBranding({
     isDevelopment,
     appVersion: input.appVersion,
   });
+  const branding = isStairMacApp
+    ? {
+        ...t3Branding,
+        baseName: STAIR_MAC_APP.name,
+        displayName: STAIR_MAC_APP.name,
+        linkScheme: STAIR_DESKTOP_LINK_SCHEME,
+      }
+    : t3Branding;
   const displayName = branding.displayName;
   const stateDir = resolveDesktopStateDir({
     baseDir,
     isDevelopment,
     joinPath: path.join,
-    t3Home: config.t3Home,
+    t3Home,
   });
   const linuxApplicationsDir = path.join(
     Option.getOrElse(config.xdgDataHome, () => path.join(homeDirectory, ".local", "share")),
@@ -196,7 +210,9 @@ const make = Effect.fn("desktop.environment.make")(function* (
     appPath: input.appPath,
     resourcesPath,
     homeDirectory,
-    appDataDirectory,
+    appDataDirectory: isStairMacApp
+      ? path.join(appDataDirectory, STAIR_MAC_APP.name)
+      : appDataDirectory,
     baseDir,
     stateDir,
     desktopSettingsPath: path.join(stateDir, "desktop-settings.json"),

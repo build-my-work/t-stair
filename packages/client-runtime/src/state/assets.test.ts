@@ -292,13 +292,15 @@ type MintResult = AsyncResult.AsyncResult<{
   relativeUrl: string;
   expiresAt: number;
   fileRevision?: string;
+  contentFingerprint?: string;
 }>;
 
-const minted = (n: number, fileRevision?: string): MintResult =>
+const minted = (n: number, fileRevision?: string, contentFingerprint?: string): MintResult =>
   AsyncResult.success({
     relativeUrl: `/a/${n}`,
     expiresAt: 60 * 60_000,
     ...(fileRevision === undefined ? {} : { fileRevision }),
+    ...(contentFingerprint === undefined ? {} : { contentFingerprint }),
   });
 
 // A stand-in for the asset URL query: a refresh starts a mint (counted, shown as
@@ -339,7 +341,8 @@ function setup(initial: MintResult) {
       for (const task of scheduled.splice(0)) task();
     };
   };
-  const settle = (fileRevision?: string) => registry.set(server, minted(mints + 1, fileRevision));
+  const settle = (fileRevision?: string, contentFingerprint?: string) =>
+    registry.set(server, minted(mints + 1, fileRevision, contentFingerprint));
   const url = (revision: string | null) => {
     const result = registry.get(atom(revision));
     return result._tag === "Success" ? result.value.relativeUrl : null;
@@ -385,5 +388,23 @@ describe("makeRevisionedAssetUrlFamily", () => {
     settle("file-b");
     expect(url("mutation-4")).toBe("/a/5");
     edited();
+  });
+
+  it("upgrades a shown book URL when a re-mint can fingerprint the same file revision", () => {
+    const { mount, settle, url } = setup(minted(0, "file-a"));
+    mount("mutation-1")();
+    settle("file-a");
+
+    const hashing = mount("mutation-2");
+    expect(url("mutation-2")).toBe("/a/0");
+    settle("file-a", "a".repeat(64));
+    expect(url("mutation-2")).toBe("/a/3");
+    hashing();
+
+    const transient = mount("mutation-3");
+    expect(url("mutation-3")).toBe("/a/3");
+    settle("file-a");
+    expect(url("mutation-3")).toBe("/a/3");
+    transient();
   });
 });

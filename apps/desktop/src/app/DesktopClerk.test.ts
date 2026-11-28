@@ -66,12 +66,18 @@ const layerDesktopClerk = (
   },
   listeners = new Map<string, (...args: unknown[]) => void>(),
   stateDir = clerkStateDir,
+  linkScheme?: string,
 ) => {
+  const branding = DesktopEnvironment.resolveDesktopAppBranding({
+    isDevelopment,
+    appVersion: "0.1.13",
+  });
   const environment = DesktopEnvironment.DesktopEnvironment.of({
     stateDir,
     isDevelopment,
     appDataDirectory: "/tmp/app-data",
     platform,
+    branding: linkScheme === undefined ? branding : { ...branding, linkScheme },
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
 
   const electronApp = {
@@ -290,9 +296,11 @@ describe("DesktopClerk", () => {
   );
 });
 
-it.effect(
-  "provider auth deep links navigate and reveal the running desktop without handling Clerk URLs",
-  () => {
+it.effect.each(["t3code-dev", "tstair"])(
+  "provider auth deep links on %s navigate without changing the renderer origin",
+  (scheme) => {
+    const isDevelopment = scheme === "t3code-dev";
+    const rendererScheme = isDevelopment ? "t3code-dev" : "t3code";
     storageMock.mockReturnValue(storageAdapter);
     createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
     const listeners = new Map<string, (...args: unknown[]) => void>();
@@ -312,24 +320,40 @@ it.effect(
     return Effect.gen(function* () {
       const clerk = yield* DesktopClerk.DesktopClerk;
       yield* clerk.configure;
+      assert.deepEqual(createClerkBridgeMock.mock.calls.at(-1)?.[0]?.renderer, {
+        scheme: rendererScheme,
+        host: "app",
+        ...(isDevelopment ? {} : { oauthScheme: scheme }),
+      });
       const event = { preventDefault: vi.fn() };
-      listeners.get("open-url")!(event, "t3code-dev://app/auth/callback?code=clerk-code");
+      listeners.get("open-url")!(event, `${scheme}://app/auth/callback?code=clerk-code`);
       listeners.get("open-url")!(event, "t3code://app/welcome");
       assert.equal(loadURL.mock.calls.length, 0);
       assert.equal(event.preventDefault.mock.calls.length, 0);
       listeners.get("second-instance")!({}, [
         "t3",
-        "t3code-dev://app/settings/providers?instanceId=work&code=never-forward",
+        `${scheme}://app/settings/providers?instanceId=work&code=never-forward`,
       ]);
       yield* Effect.promise(() => revealed.promise);
       assert.deepEqual(loadURL.mock.calls, [
-        ["t3code-dev://app/settings/providers?instanceId=work"],
+        [`${rendererScheme}://app/settings/providers?instanceId=work`],
       ]);
-      listeners.get("open-url")!(event, "t3code-dev://app/welcome#agents:machine-id");
+      listeners.get("open-url")!(event, `${scheme}://app/welcome#agents:machine-id`);
       assert.equal(event.preventDefault.mock.calls.length, 1);
     }).pipe(
       Effect.scoped,
-      Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),
+      Effect.provide(
+        layerDesktopClerk(
+          isDevelopment,
+          [],
+          "darwin",
+          undefined,
+          undefined,
+          listeners,
+          undefined,
+          isDevelopment ? undefined : scheme,
+        ),
+      ),
       Effect.provideService(ElectronApp.ElectronApp, electronApp),
       Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
       Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),

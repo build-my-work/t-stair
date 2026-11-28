@@ -1,11 +1,13 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   MessageId,
   type AssistantCitation,
   type ScopedThreadRef,
+  type StairQuoteAction,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
+import { EllipsisIcon, MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -22,6 +24,12 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { Button } from "../ui/button";
 import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext } from "./backgroundThread";
+import { requestSelection } from "~/stair/selection";
+import { readThreadShell } from "~/state/entities";
+import { projectNoteAppendAllowedAtom } from "~/state/projects";
+import { ensureLocalApi } from "~/localApi";
+import { contextMenuSourceOf } from "~/contextMenuSource";
+import { randomUUID } from "~/lib/utils";
 
 export function AssistantSelectionToolbar({
   viewport,
@@ -42,12 +50,14 @@ export function AssistantSelectionToolbar({
   };
 }) {
   const [selection, setSelection] = useState<{
+    requestId: string;
     citation: AssistantCitation;
     placement: Pick<
       Parameters<typeof resolveSelectionToolbarPosition>[0],
       "bounds" | "selection" | "anchorLeft"
     >;
     sourceAnchor: AssistantCitationSourceAnchor;
+    userMessage: boolean;
   } | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
@@ -55,6 +65,7 @@ export function AssistantSelectionToolbar({
   const gt = useGT();
   const view = useOwnerWindow();
   const portalContainer = usePortalContainer();
+  const canAppend = useAtomValue(projectNoteAppendAllowedAtom(threadRef.environmentId));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint; its size follows the actions shown
   useLayoutEffect(() => {
@@ -80,8 +91,9 @@ export function AssistantSelectionToolbar({
     const clear = () => setSelection(null);
     const update = () => {
       const nativeSelection = view.getSelection();
-      const captured = captureAssistantTextSelection(viewport, nativeSelection);
-      const messageId = captured?.source.dataset.assistantCitationSource;
+      const captured = captureAssistantTextSelection(viewport, nativeSelection, true);
+      const userMessageId = captured?.source.dataset.stairUserCitationSource;
+      const messageId = userMessageId ?? captured?.source.dataset.assistantCitationSource;
       if (!captured || !messageId) {
         clear();
         return;
@@ -139,7 +151,9 @@ export function AssistantSelectionToolbar({
         return;
       }
       setSelection({
+        requestId: randomUUID(),
         sourceAnchor: { source: captured.source, range: captured.range, viewport },
+        userMessage: userMessageId !== undefined,
         citation: {
           version: 1,
           ...threadRef,
@@ -220,7 +234,29 @@ export function AssistantSelectionToolbar({
     view.getSelection()?.removeAllRanges();
     dismiss();
   };
-  if (!onCite && !onAskInSideChat && !readable) return null;
+  const keepQuotation = (action: StairQuoteAction) => {
+    if (tooLong) return;
+    requestSelection(
+      threadRef,
+      {
+        kind: "chat",
+        ...(selection.userMessage ? { role: "user" as const } : {}),
+        threadId: threadRef.threadId,
+        messageId: selection.citation.messageId,
+        title: (readThreadShell(threadRef)?.title ?? "").slice(0, 200),
+        selector: {
+          start: selection.citation.start,
+          end: selection.citation.end,
+          prefix: selection.citation.prefix,
+          suffix: selection.citation.suffix,
+        },
+      },
+      selection.citation.text,
+      action,
+      selection.requestId,
+    );
+    dismiss();
+  };
   return createPortal(
     <div
       ref={toolbarRef}
@@ -236,7 +272,14 @@ export function AssistantSelectionToolbar({
         }
       }}
     >
-      {onCite ? (
+      {selection.userMessage ? (
+        <Button type="button" size="sm" variant="ghost" disabled={tooLong}
+          onClick={() => keepQuotation("chat")}>
+          <QuoteIcon aria-hidden="true" />
+          {gt`Add Chat`}
+        </Button>
+      ) : null}
+      {!selection.userMessage && onCite ? (
         <Button
           type="button"
           size="sm"
@@ -251,7 +294,7 @@ export function AssistantSelectionToolbar({
             : gt({ context: "verb, button that quotes the selected text" })`Cite`}
         </Button>
       ) : null}
-      {onAskInSideChat ? (
+      {!selection.userMessage && onAskInSideChat ? (
         <Button type="button" size="sm" variant="ghost" disabled={tooLong} onClick={askInSideChat}>
           <MessagesSquareIcon aria-hidden="true" />
           {gt`Ask in side chat`}
@@ -263,6 +306,44 @@ export function AssistantSelectionToolbar({
           {gt`Read from here`}
         </Button>
       ) : null}
+      {canAppend ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={tooLong}
+          onClick={() => keepQuotation("note")}
+        >
+          {gt`Add Note`}
+        </Button>
+      ) : null}
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        disabled={tooLong}
+        aria-label={gt`More quotation actions`}
+        onClick={(event) => {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          void ensureLocalApi()
+            .contextMenu.show(
+              [
+                { id: "choose-chat", label: gt`Add to another chat…` },
+                { id: "new-chat", label: gt`New Chat` },
+                ...(canAppend
+                  ? [{ id: "choose-note" as const, label: gt`Choose note file…` }]
+                  : []),
+              ],
+              { x: bounds.left, y: bounds.bottom },
+              contextMenuSourceOf(event),
+            )
+            .then((action) => {
+              if (action) keepQuotation(action);
+            });
+        }}
+      >
+        <EllipsisIcon aria-hidden="true" />
+      </Button>
     </div>,
     portalContainer ?? document.body,
   );

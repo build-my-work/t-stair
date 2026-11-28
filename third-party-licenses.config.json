@@ -242,6 +242,131 @@
   ],
   "packageOverrides": [
     {
+      "name": "@types/localforage",
+      "version": "0.0.34",
+      "sourceUrl": "https://github.com/DefinitelyTyped/DefinitelyTyped/blob/master/LICENSE",
+      "generatedNotice": {
+        "licenseId": "MIT"
+      }
+    },
+    {
+      "name": "marks-pane",
+      "version": "1.0.9",
+      "sourceUrl": "https://github.com/fchasen/marks",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Fred Chasen", "Copyright (c) Nick Stenning"]
+      }
+    },
+    {
+      "name": "path-webpack",
+      "version": "0.0.3",
+      "sourceUrl": "https://github.com/fchasen/path-webpack",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": [
+          "Copyright Node.js contributors. All rights reserved.",
+          "Copyright Joyent, Inc. and other Node contributors. All rights reserved."
+        ]
+      }
+    },
+    {
+      "name": "@ttsworld/drawnix",
+      "version": "0.4.0-notes.7",
+      "license": "MIT AND Apache-2.0",
+      "sourceUrl": "https://github.com/TTsWorld/drawnix/tree/v0.4.0-notes.7"
+    },
+    {
+      "name": "@plait-board/markdown-to-drawnix",
+      "version": "0.0.8",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/plait-board/markdown-to-drawnix/blob/v0.0.8/LICENSE",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2025 Drawnix"]
+      }
+    },
+    {
+      "name": "@plait-board/mermaid-to-drawnix",
+      "version": "0.0.7",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/plait-board/mermaid-to-drawnix/blob/919df5de89b55af91cbc155459f8967d6c7f2874/LICENSE",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2025 Drawnix"]
+      }
+    },
+    {
+      "name": "@plait-board/react-board",
+      "version": "0.4.0-2",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/plait-board/drawnix/blob/1d614bb60fc99132e0cd55a608a14fe786f4ee9b/LICENSE",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2024 Drawnix"]
+      }
+    },
+    {
+      "name": "@plait-board/react-text",
+      "version": "0.4.0-2",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/plait-board/drawnix/blob/1d614bb60fc99132e0cd55a608a14fe786f4ee9b/LICENSE",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2024 Drawnix"]
+      }
+    },
+    {
+      "repositoryUrl": "https://github.com/worktile/plait",
+      "version": "0.92.3",
+      "sourceUrl": "https://github.com/worktile/plait/blob/e8b65b68d92588ec20ee7005d71354b63bbdc7eb/LICENSE",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2018 - 2023 Worktile Inc. https://worktile.com"]
+      }
+    },
+    {
+      "name": "dagre-d3-es",
+      "version": "7.0.10",
+      "sourceUrl": "https://github.com/tbo47/dagre-es/blob/49b221891f4a621f73ca4757b155cf037f68ea0e/LICENSE.md",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": [
+          "Original dagre-d3 copyright: Copyright (c) 2013 Chris Pettitt",
+          "Original dagre copyright: Copyright (c) 2012-2014 Chris Pettitt",
+          "Original graphlib copyright: Copyright (c) 2012-2014 Chris Pettitt",
+          "Copyright (c) 2022-2024 Thibaut Lassalle, David Newell, Alois Klink, Sidharth Vinod and dagre-es contributors"
+        ]
+      }
+    },
+    {
+      "name": "ahooks",
+      "version": "3.11.0",
+      "sourceUrl": "https://github.com/alibaba/hooks/blob/v3.11.0/LICENSE",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2019-present ahooks"]
+      }
+    },
+    {
+      "repositoryUrl": "https://github.com/ianstormtaylor/slate",
+      "version": "0.116.0",
+      "sourceUrl": "https://github.com/ianstormtaylor/slate/blob/slate@0.116.0/License.md",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright © 2016–2023, Ian Storm Taylor (https://ianstormtaylor.com)"]
+      }
+    },
+    {
+      "name": "slate-history",
+      "version": "0.115.0",
+      "sourceUrl": "https://github.com/ianstormtaylor/slate/blob/slate-history@0.115.0/License.md",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright © 2016–2023, Ian Storm Taylor (https://ianstormtaylor.com)"]
+      }
+    },
+    {
       "name": "entities",
       "version": "8.1.0",
       "license": "BSD-2-Clause",

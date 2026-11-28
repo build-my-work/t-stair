@@ -231,12 +231,13 @@ describe("DesktopLifecycle", () => {
     }),
   );
 
-  it.effect("relaunches without the app link that launched it", () =>
+  it.effect.each(["t3code", "tstair"])("relaunches without replaying %s app links", (scheme) =>
     Effect.gen(function* () {
       const relaunched = yield* Deferred.make<Electron.RelaunchOptions>();
       const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
-        platform: "linux",
+        platform: scheme === "tstair" ? "darwin" : "linux",
         isDevelopment: false,
+        branding: scheme === "tstair" ? { linkScheme: scheme } : {},
       } as DesktopEnvironment.DesktopEnvironment["Service"]);
       const layer = DesktopLifecycle.layer.pipe(
         Layer.provideMerge(
@@ -266,8 +267,8 @@ describe("DesktopLifecycle", () => {
         Effect.provideService(HostProcess.Arguments, [
           "/opt/T3 Code/t3code",
           "--no-sandbox",
-          "T3CODE://pair?token=spent",
-          "t3code://new?prompt=hello",
+          `${scheme.toUpperCase()}://pair?token=spent`,
+          `${scheme}://new?prompt=hello`,
         ]),
       );
 

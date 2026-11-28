@@ -833,6 +833,44 @@ describe("AssetAccess", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("preserves a book fingerprint when the same bytes replace the file", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-book-fingerprint-" });
+      for (const extension of ["pdf", "epub"]) {
+        const book = path.join(root, `book.${extension}`);
+        const replacement = path.join(root, `replacement.${extension}`);
+        const input = {
+          resource: {
+            _tag: "media-file" as const,
+            threadId: ThreadId.make("thread-1"),
+            path: book,
+            includeContentFingerprint: true as const,
+          },
+        };
+        yield* fs.writeFileString(book, "original");
+        const original = yield* issueAssetUrl(input);
+        expect(original.contentFingerprint).toMatch(/^[a-f0-9]{64}$/);
+
+        yield* fs.writeFileString(replacement, "original");
+        yield* fs.rename(replacement, book);
+        const replaced = yield* issueAssetUrl(input);
+        expect(replaced.fileRevision).not.toBe(original.fileRevision);
+        expect(replaced.contentFingerprint).toBe(original.contentFingerprint);
+
+        yield* fs.writeFileString(book, "modified");
+        const edited = yield* issueAssetUrl(input);
+        expect(edited.contentFingerprint).not.toBe(original.contentFingerprint);
+        const suffix = replaced.relativeUrl.slice("/api/assets/".length);
+        const separator = suffix.indexOf("/");
+        expect(
+          yield* resolveAsset(suffix.slice(0, separator), suffix.slice(separator + 1)),
+        ).toBeNull();
+      }
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("keeps in-place edits readable but requires a new URL after atomic replacement", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

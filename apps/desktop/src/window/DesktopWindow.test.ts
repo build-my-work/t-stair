@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { DesktopSnapShotId } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
+import { DesktopSnapShotId, isDesktopBrowserQuote } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -43,7 +44,7 @@ import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
+import { PREVIEW_BROWSER_QUOTE_CHANNEL, SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import {
@@ -84,6 +85,7 @@ function makeFakeBrowserWindow() {
     focus: vi.fn(),
     isDestroyed: vi.fn(() => false),
     getURL: vi.fn(() => "t3code-dev://app/"),
+    getTitle: vi.fn(() => "Test page"),
     getZoomLevel: vi.fn(() => zoomLevel),
     getZoomFactor: vi.fn(() => 1.2 ** zoomLevel),
     setZoomLevel: vi.fn((level: number) => {
@@ -246,6 +248,7 @@ function layerTest(input: {
   readonly openedExternalUrls?: unknown[];
   readonly onCopyText?: (text: string) => Effect.Effect<void>;
   readonly onPopupTemplate?: (input: ElectronMenu.ElectronMenuTemplateInput) => Effect.Effect<void>;
+  readonly tabIdForWebContents?: (id: number) => Effect.Effect<string | null>;
   readonly previewZoomReapplies?: number[];
   readonly onReveal?: (window: Electron.BrowserWindow) => void;
   readonly focusedWindow?: Electron.BrowserWindow;
@@ -376,6 +379,7 @@ function layerTest(input: {
           prepareWebview: () => Effect.void,
           isBrowserPartition: (partition) => partition.startsWith("persist:t3code-preview-"),
           getBrowserPartition: () => Effect.succeed("persist:t3code-preview-test"),
+          tabIdForWebContents: input.tabIdForWebContents ?? (() => Effect.succeed(null)),
           reapplyZoom: () =>
             Effect.sync(() => {
               input.previewZoomReapplies?.push(input.window.webContents.getZoomLevel());
@@ -644,6 +648,178 @@ describe("DesktopWindow", () => {
         assert.equal(popup.reloadIgnoringCache.mock.calls.length, 0);
         assert.equal(popup.toggleDevTools.mock.calls.length, 0);
       }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("reloads only the browser page selected through its context menu", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const guest = makeFakeBrowserWindow();
+      const otherGuest = makeFakeBrowserWindow();
+      const popup = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const menus = yield* Queue.unbounded<ElectronMenu.ElectronMenuTemplateInput>();
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        const attach = main.webContentsListeners.get("did-attach-webview");
+        if (!attach) return yield* Effect.die("did-attach-webview listener was not registered");
+        attach({}, guest.window.webContents);
+        attach({}, otherGuest.window.webContents);
+        const openPopup = guest.webContentsListeners.get("did-create-window");
+        if (!openPopup) return yield* Effect.die("did-create-window listener was not registered");
+        openPopup(popup.window);
+
+        const pages = [main, guest, otherGuest, popup];
+        for (const page of pages) {
+          const contextMenu = page.webContentsListeners.get("context-menu");
+          if (!contextMenu) return yield* Effect.die("context-menu listener was not registered");
+          contextMenu(
+            { preventDefault: vi.fn() },
+            {
+              misspelledWord: "",
+              selectionText: "",
+              isEditable: false,
+              linkURL: "",
+              mediaType: "none",
+              editFlags: { canCut: false, canCopy: true, canPaste: false, canSelectAll: true },
+            },
+          );
+          const menu = yield* Queue.take(menus);
+          assert.deepEqual(
+            menu.template.filter((item) => item.role).map((item) => [item.role, item.enabled]),
+            [
+              ["cut", false],
+              ["copy", true],
+              ["paste", false],
+              ["selectAll", true],
+            ],
+          );
+          const reload = menu.template.find((item) => item.label === "Reload");
+          if (page === main) {
+            assert.isUndefined(reload);
+            continue;
+          }
+          if (!reload?.click) return yield* Effect.die("browser context menu has no Reload action");
+          assert.isUndefined(reload.accelerator);
+          reload.click({} as Electron.MenuItem, main.window, {} as KeyboardEvent);
+          assert.equal(page.reload.mock.calls.length, 1);
+          for (const otherPage of pages) {
+            if (otherPage !== page) assert.equal(otherPage.reload.mock.calls.length, 0);
+          }
+          vi.mocked(page.window.webContents.isDestroyed).mockReturnValue(true);
+          reload.click({} as Electron.MenuItem, main.window, {} as KeyboardEvent);
+          assert.equal(page.reload.mock.calls.length, 1);
+          page.reload.mockClear();
+        }
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            window: main.window,
+            createCount,
+            mainWindow,
+            onPopupTemplate: (menu) => Queue.offer(menus, menu).pipe(Effect.asVoid),
+          }),
+        ),
+      );
+    }),
+  );
+
+  it.effect("keeps the selected Browser text and expires a menu after same-URL navigation", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const guest = makeFakeBrowserWindow();
+      vi.mocked(guest.window.webContents.getURL).mockReturnValue("https://example.test/article");
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+      const menus = yield* Queue.unbounded<ElectronMenu.ElectronMenuTemplateInput>();
+      const events = yield* Queue.unbounded<unknown>();
+      main.send.mockImplementation((channel, event) => {
+        if (channel === PREVIEW_BROWSER_QUOTE_CHANNEL) Queue.offerUnsafe(events, event);
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        main.webContentsListeners.get("did-attach-webview")?.({}, guest.window.webContents);
+        const contextMenu = guest.webContentsListeners.get("context-menu");
+        const navigate = guest.webContentsListeners.get("did-start-navigation");
+        if (!contextMenu || !navigate) return yield* Effect.die("missing Browser guest listeners");
+
+        for (const action of ["chat", "expired"] as const) {
+          contextMenu(
+            { preventDefault: vi.fn() },
+            {
+              selectionText: "  Selected paragraph  ",
+              isEditable: false,
+              linkURL: "",
+              misspelledWord: "",
+              mediaType: "none",
+              editFlags: { canCut: false, canCopy: true, canPaste: false, canSelectAll: true },
+            },
+          );
+          const { template } = yield* Queue.take(menus);
+          const captured = yield* Queue.take(events);
+          if (!isDesktopBrowserQuote(captured)) return yield* Effect.die("invalid quote event");
+          assert.deepInclude(captured, {
+            action: "capture",
+            tabId: "selected-browser",
+            text: "Selected paragraph",
+            source: { kind: "web", url: "https://example.test/article", title: "Test page" },
+          });
+          navigate({ isMainFrame: action === "expired", frame: null });
+          const addChat = template.find((item) => item.label === "Add Chat");
+          if (!addChat?.click) return yield* Effect.die("missing Add Chat action");
+          addChat.click({} as Electron.MenuItem, main.window, {} as KeyboardEvent);
+          assert.deepEqual(yield* Queue.take(events), { ...captured, action });
+        }
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            window: main.window,
+            createCount,
+            mainWindow,
+            onPopupTemplate: (menu) => Queue.offer(menus, menu).pipe(Effect.asVoid),
+            tabIdForWebContents: (id) =>
+              Effect.succeed(id === guest.window.webContents.id ? "selected-browser" : null),
+          }),
+        ),
+      );
+    }),
+  );
+
+  it.effect("recreates main for Settings when only an unregistered popup survives", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const auxiliary = makeFakeBrowserWindow();
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+
+      yield* Effect.gen(function* () {
+        const windows = yield* DesktopWindow.DesktopWindow;
+        yield* windows.dispatchMenuAction("open-settings");
+        assert.deepEqual(main.send.mock.calls, [["desktop:menu-action", "open-settings"]]);
+        assert.equal(auxiliary.send.mock.calls.length, 0);
+        assert.equal(yield* Ref.get(createCount), 1);
+        assert.strictEqual(yield* windows.ensureMain, main.window);
+        assert.equal(yield* Ref.get(createCount), 1);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            window: main.window,
+            createCount,
+            mainWindow,
+            fallbackWindow: auxiliary.window,
+            desktopSettings: {
+              ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+              localEnvironmentEnabled: false,
+            },
+          }),
+        ),
+      );
     }),
   );
 

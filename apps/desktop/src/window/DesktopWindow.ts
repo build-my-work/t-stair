@@ -1,5 +1,6 @@
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -16,7 +17,12 @@ import {
   type DatabaseMigrationProgress,
   type DesktopSnapShotEvent,
   DEFAULT_CLIENT_SETTINGS,
+  type DesktopBrowserQuote,
+  isDesktopBrowserQuote,
+  isStairWebSelection,
+  STAIR_QUOTE_MAX_CHARS,
 } from "@t3tools/contracts";
+import { webSelectionAnchorScript } from "@t3tools/shared/webTextFragments";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopClerk from "../app/DesktopClerk.ts";
@@ -31,6 +37,7 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
   MENU_ACTION_CHANNEL,
+  PREVIEW_BROWSER_QUOTE_CHANNEL,
   QUIT_SHORTCUT_CHANNEL,
   SNAP_SHOT_EVENT_CHANNEL,
   TRACKPAD_SCROLL_BEGIN_CHANNEL,
@@ -679,6 +686,7 @@ export const make = Effect.gen(function* () {
     });
 
     const contextMenuContents = new WeakSet<Electron.WebContents>();
+    let latestContextMenu = 0;
     const installContextMenu = (
       ownerWindow: Electron.BrowserWindow,
       contents: Electron.WebContents,
@@ -686,9 +694,30 @@ export const make = Effect.gen(function* () {
     ): void => {
       if (contextMenuContents.has(contents)) return;
       contextMenuContents.add(contents);
-      contents.on("context-menu", (event, params) => {
+      let browserNavigation = 0;
+      let selectionFrameId: number | undefined;
+      if (isBrowserContents) {
+        contents.on("did-start-navigation", (details) => {
+          if (
+            details.isMainFrame ||
+            (selectionFrameId !== undefined && details.frame?.frameTreeNodeId === selectionFrameId)
+          )
+            browserNavigation += 1;
+        });
+        contents.on("did-navigate-in-page", (_event, _url, isMainFrame, processId, routingId) => {
+          if (
+            isMainFrame ||
+            (selectionFrameId !== undefined &&
+              Electron.webFrameMain.fromId(processId, routingId)?.frameTreeNodeId ===
+                selectionFrameId)
+          )
+            browserNavigation += 1;
+        });
+      }
+      contents.on("context-menu", async (event, params) => {
         event.preventDefault();
         if (contents.isDestroyed() || ownerWindow.isDestroyed()) return;
+        const menuId = ++latestContextMenu;
         // Right-clicking a guest may leave native editing roles targeting the host renderer.
         contents.focus();
 
@@ -704,6 +733,100 @@ export const make = Effect.gen(function* () {
             },
             { type: "separator" },
           );
+
+          const text = params.isEditable
+            ? ""
+            : params.selectionText.trim().slice(0, STAIR_QUOTE_MAX_CHARS);
+          if (text) {
+            const pageUrl = contents.getURL();
+            const frame = params.frame;
+            selectionFrameId = frame?.frameTreeNodeId;
+            const navigationAtSelection = browserNavigation;
+            const isSamePage = () =>
+              !contents.isDestroyed() &&
+              !frame?.detached &&
+              latestContextMenu === menuId &&
+              browserNavigation === navigationAtSelection &&
+              contents.getURL() === pageUrl;
+            const pageSource = {
+              kind: "web" as const,
+              url: pageUrl,
+              title: contents.getTitle().slice(0, 200),
+            };
+            const frameSelection = { text, source: { ...pageSource, url: params.frameURL } };
+            let source = isStairWebSelection(frameSelection) ? frameSelection.source : pageSource;
+            const tabId = await runPromise(previewManager.tabIdForWebContents(contents.id));
+            if (tabId && frame && isSamePage() && source.url === params.frameURL) {
+              const selected = await runPromise(
+                Effect.tryPromise({
+                  try: () =>
+                    frame.executeJavaScript(`(() => {
+                  const selection = document.getSelection();
+                  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
+                  const anchor = (${webSelectionAnchorScript})(selection.getRangeAt(0));
+                  return {
+                    text: selection.toString().trim().slice(0, ${STAIR_QUOTE_MAX_CHARS}),
+                    source: { kind: "web", url: location.href, title: document.title.slice(0, 200), ...(anchor ? { anchor } : {}) },
+                  };
+                })()`),
+                  catch: () => null,
+                }).pipe(
+                  Effect.orElseSucceed(() => null),
+                  Effect.timeoutOption("250 millis"),
+                  Effect.map(Option.getOrNull),
+                ),
+              );
+              if (
+                isStairWebSelection(selected) &&
+                selected.source.url === source.url &&
+                selected.text === text
+              )
+                source = selected.source;
+            }
+            if (
+              latestContextMenu !== menuId ||
+              contents.isDestroyed() ||
+              ownerWindow.isDestroyed() ||
+              window.isDestroyed()
+            )
+              return;
+            const quote = {
+              tabId,
+              text,
+              source,
+              requestId: SecureRandom.uuidV4Unsafe(),
+              action: "capture",
+            };
+            if (isDesktopBrowserQuote(quote) && isSamePage()) {
+              window.webContents.send(PREVIEW_BROWSER_QUOTE_CHANNEL, quote);
+              let used = false;
+              const addQuote = async (
+                action: Exclude<DesktopBrowserQuote["action"], "capture" | "expired">,
+              ) => {
+                if (used || window.isDestroyed()) return;
+                used = true;
+                const currentTabId = isSamePage()
+                  ? await runPromise(previewManager.tabIdForWebContents(contents.id))
+                  : null;
+                if (window.isDestroyed()) return;
+                window.webContents.send(PREVIEW_BROWSER_QUOTE_CHANNEL, {
+                  ...quote,
+                  action: currentTabId === quote.tabId && isSamePage() ? action : "expired",
+                });
+              };
+              menuTemplate.push(
+                { label: m(msg("Add Chat")), click: () => void addQuote("chat") },
+                { label: m(msg("Add Note")), click: () => void addQuote("note") },
+                { label: m(msg("Choose note file…")), click: () => void addQuote("choose-note") },
+                {
+                  label: m(msg("Add to another chat…")),
+                  click: () => void addQuote("choose-chat"),
+                },
+                { label: m(msg("New Chat")), click: () => void addQuote("new-chat") },
+                { type: "separator" },
+              );
+            }
+          }
         }
 
         if (params.misspelledWord) {

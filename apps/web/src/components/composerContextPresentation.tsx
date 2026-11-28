@@ -46,6 +46,8 @@ import {
 } from "~/lib/composerContextRecords";
 import type { TerminalContextDraft } from "~/lib/terminalContext";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
+import type { StairQuoteRecord } from "@t3tools/contracts";
+import { StairQuoteChip } from "~/stair/QuoteChip";
 import { isQueuedFileAttachment, isQueuedImageAttachment } from "./chat/queuedMessageEdit";
 import { ComposerPendingTerminalContextChip } from "./chat/ComposerPendingTerminalContexts";
 import { EnvironmentContextChip } from "./EnvironmentContextChip";
@@ -93,7 +95,8 @@ export type ComposerDraftContextRecord =
       contextId?: ComposerContextId | undefined;
     }
   | { kind: "thread"; record: ThreadContextRecord }
-  | { kind: "environment"; record: EnvironmentContextRecord };
+  | { kind: "environment"; record: EnvironmentContextRecord }
+  | { kind: "stair-doc-quote"; record: StairQuoteRecord };
 
 export {
   ComposerContextActionsContext,
@@ -119,6 +122,7 @@ export function composerContextRecordsFromDraft(input: {
   previewAnnotations?: ReadonlyArray<PreviewAnnotationPayload>;
   threadContexts?: ReadonlyArray<ThreadContextRecord>;
   environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
+  quoteContexts?: ReadonlyArray<StairQuoteRecord> | undefined;
   images?: ReadonlyArray<ComposerImageAttachment>;
   files?: ReadonlyArray<ComposerFileAttachment>;
   existingAttachments?:
@@ -192,6 +196,9 @@ export function composerContextRecordsFromDraft(input: {
   }
   for (const record of input.environmentContexts ?? []) {
     records.set(record.contextId, { kind: "environment", record });
+  }
+  for (const record of input.quoteContexts ?? []) {
+    records.set(record.contextId, { kind: "stair-doc-quote", record });
   }
   return records;
 }
@@ -668,7 +675,11 @@ export function ComposerContextReferenceChip(props: {
   label: string;
 }): ReactElement {
   const records = use(ComposerContextRecordsContext);
-  return composerContextPresentationRegistry.render(props.kind, records.get(props.contextId), {
+  const entry = records.get(props.contextId);
+  if (props.kind === "stair-doc-quote" && entry?.kind === "stair-doc-quote") {
+    return <StairQuoteChip record={entry.record} />;
+  }
+  return composerContextPresentationRegistry.render(props.kind, entry, {
     label: props.label,
   });
 }

@@ -2,6 +2,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
@@ -141,6 +142,53 @@ describe("RPC scope middleware", () => {
         requiredPermission: missing,
       });
       expect(handled).toEqual([]);
+    }),
+  );
+
+  it.effect("requires read permission to merge a Drawnix save", () =>
+    Effect.gen(function* () {
+      const method = WS_METHODS.projectsWriteFile;
+      const writeGroup = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+        ),
+      );
+      const handled: string[] = [];
+      const handler = writeGroup.toLayerHandler(method, ({ relativePath }) =>
+        Effect.sync(() => {
+          handled.push(relativePath);
+          return { relativePath };
+        }),
+      );
+      const writer = yield* RpcTest.makeClient(writeGroup).pipe(
+        Effect.provide(Layer.merge(handler, RpcAuthorization.layer([AuthFilesystemWriteScope]))),
+      );
+      const ordinarySave = { cwd: "/workspace", relativePath: "notes.md", contents: "Notes" };
+      const mergeSave = {
+        cwd: "/workspace",
+        relativePath: "board.drawnix",
+        contents: "{}",
+        expectedRevision: "saved-revision",
+        drawnixBaseContents: "{}",
+      };
+
+      expect(yield* writer[method](ordinarySave)).toEqual({ relativePath: "notes.md" });
+      expect(yield* writer[method](mergeSave).pipe(Effect.flip)).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthFilesystemReadScope,
+      });
+      expect(handled).toEqual(["notes.md"]);
+
+      const editor = yield* RpcTest.makeClient(writeGroup).pipe(
+        Effect.provide(
+          Layer.merge(
+            handler,
+            RpcAuthorization.layer([AuthFilesystemReadScope, AuthFilesystemWriteScope]),
+          ),
+        ),
+      );
+      expect(yield* editor[method](mergeSave)).toEqual({ relativePath: "board.drawnix" });
+      expect(handled).toEqual(["notes.md", "board.drawnix"]);
     }),
   );
 });

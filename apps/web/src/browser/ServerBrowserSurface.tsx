@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   createPreviewFramePainter,
   createPreviewStreamClient,
@@ -17,8 +18,11 @@ import {
 } from "@t3tools/client-runtime/preview/server-browser-stream";
 import type {
   EnvironmentId,
+  ProjectId,
   PreviewStreamHostSetup,
   PreviewViewportSetting,
+  StairQuoteAction,
+  StairWebSelection,
 } from "@t3tools/contracts";
 import {
   type ClipboardEvent,
@@ -45,8 +49,11 @@ import { toastManager } from "~/components/ui/toast";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { m } from "~/i18n/messages";
-import { cn } from "~/lib/utils";
+import { cn, randomUUID } from "~/lib/utils";
+import { ensureLocalApi } from "~/localApi";
 import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/previewStream";
+import { projectNoteAppendAllowedAtom } from "~/state/projects";
+import { serverEnvironment } from "~/state/server";
 import { observeResize } from "~/lib/observeResize";
 
 export interface ServerBrowserHandle {
@@ -204,6 +211,12 @@ export function ServerBrowserSurface(props: {
   readonly onViewport?: (viewport: PreviewStreamViewport) => void;
   readonly onControl?: (control: PreviewStreamControl | null) => void;
   readonly onPopup?: (tabId: string) => void;
+  readonly readQuotationProject?: () => ProjectId | null;
+  readonly onQuotation?: (
+    selection: StairWebSelection,
+    action: StairQuoteAction,
+    requestId: string,
+  ) => void;
   readonly className?: string;
   readonly pdfUrl?: string | null;
   readonly ref?: Ref<ServerBrowserHandle>;
@@ -220,16 +233,29 @@ export function ServerBrowserSurface(props: {
     onViewport,
     onControl,
     onPopup,
+    onQuotation,
+    readQuotationProject,
     className,
     pdfUrl = null,
     ref,
   } = props;
   const gt = useGT();
   const resolve = useMessages();
+  const config = useAtomValue(
+    serverEnvironment.configValueAtom(onQuotation ? environmentId : null),
+  );
+  const supportsQuotation = config?.environment.capabilities.serverBrowserQuotations === true;
+  const canAppend = useAtomValue(projectNoteAppendAllowedAtom(environmentId));
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const keySentRef = useRef(false);
   const clientRef = useRef<PreviewStreamClient | null>(null);
+  const quotationRef = useRef<{
+    id: string;
+    projectId: ProjectId;
+    position: { x: number; y: number };
+    action: StairQuoteAction | null;
+  } | null>(null);
   const viewportRef = useRef<PreviewStreamViewport | null>(null);
   const sizeRef = useRef<{ width: number; height: number } | null>(null);
   const hasFrameRef = useRef(false);
@@ -308,6 +334,46 @@ export function ServerBrowserSurface(props: {
   );
   const controlChanged = useEffectEvent((next: PreviewStreamControl | null) => onControl?.(next));
   const popupOpened = useEffectEvent((popupTabId: string) => onPopup?.(popupTabId));
+  const quotationOffered = useEffectEvent(async (id: string, available: boolean) => {
+    const request = quotationRef.current;
+    const client = clientRef.current;
+    if (request?.id !== id || !client || !onQuotation || !visible) return;
+    if (!available) {
+      quotationRef.current = null;
+      return;
+    }
+    const action = await ensureLocalApi().contextMenu.show<StairQuoteAction>(
+      [
+        { id: "chat", label: gt("Add Chat") },
+        ...(canAppend
+          ? [
+              { id: "note" as const, label: gt("Add Note") },
+              { id: "choose-note" as const, label: gt("Choose note file…") },
+            ]
+          : []),
+        { id: "choose-chat", label: gt("Add to another chat…") },
+        { id: "new-chat", label: gt("New Chat") },
+      ],
+      request.position,
+    );
+    if (request !== quotationRef.current || client !== clientRef.current) return;
+    request.action = action;
+    if (action === null || !client.send({ type: "takeQuotation", id })) quotationRef.current = null;
+  });
+  const quotationReceived = useEffectEvent((id: string, selection: StairWebSelection | null) => {
+    const request = quotationRef.current;
+    if (request?.id !== id || !request.action) return;
+    quotationRef.current = null;
+    if (!visible) return;
+    if (selection && readQuotationProject?.() === request.projectId)
+      onQuotation?.(selection, request.action, request.id);
+    else
+      toastManager.add({
+        type: "error",
+        title: gt("Select the quotation again on the current page."),
+        ...(selection ? { description: selection.text } : {}),
+      });
+  });
   const [cap, setCap] = useState<{ width: number; height: number } | null>(null);
 
   // Keep clearInput stable: a new identity reconnects the stream.
@@ -325,6 +391,7 @@ export function ServerBrowserSurface(props: {
     lastClickRef.current = null;
     touchRef.current = probeRef.current = lastProbeRef.current = null;
     pressedKeysRef.current.clear();
+    quotationRef.current = null;
     keySentRef.current = false;
     if (inputRef.current) inputRef.current.value = INPUT_SENTINEL;
     inputRef.current?.blur();
@@ -547,6 +614,8 @@ export function ServerBrowserSurface(props: {
           if (placed) setAgentCursor(placed);
         },
         onClipboard: (text) => void copyPageText(text),
+        onQuotationOffer: (id, available) => void quotationOffered(id, available),
+        onQuotation: quotationReceived,
         onDownload: offerDownload,
         onPopup: popupOpened,
         onFileChooser: setFileChooser,
@@ -985,7 +1054,22 @@ export function ServerBrowserSurface(props: {
           onPointerUp={handlePointer}
           onPointerCancel={handlePointer}
           onMouseDown={(event) => event.preventDefault()}
-          onContextMenu={(event) => event.preventDefault()}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            if (!onQuotation || !supportsQuotation || !event.isTrusted) return;
+            const projectId = readQuotationProject?.();
+            if (!projectId) return;
+            const point = pagePoint(event.clientX, event.clientY, false);
+            if (!point) return;
+            const id = randomUUID();
+            quotationRef.current = {
+              id,
+              projectId,
+              position: { x: event.clientX, y: event.clientY },
+              action: null,
+            };
+            send({ type: "offerQuotation", id, x: point.x, y: point.y });
+          }}
         />
         {!pdfUrl && agentCursor && control?.controller !== "you" ? (
           <AgentCursorMark

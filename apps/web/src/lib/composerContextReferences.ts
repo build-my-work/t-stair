@@ -1,4 +1,4 @@
-import type { ComposerContextId, ComposerContextKind } from "@t3tools/contracts";
+import type { ComposerContextId, ComposerContextKind, StairQuoteRecord } from "@t3tools/contracts";
 import {
   collectComposerContextReferences,
   formatComposerContextReference,
@@ -9,6 +9,17 @@ export interface ComposerContextReference {
   kind: ComposerContextKind;
   contextId: string;
   label: string;
+}
+
+const EMPTY_QUOTE_CONTEXTS: ReadonlyArray<StairQuoteRecord> = [];
+
+export function referencedQuoteContexts(
+  prompt: string,
+  records: ReadonlyArray<StairQuoteRecord> | undefined,
+): ReadonlyArray<StairQuoteRecord> {
+  if (!records?.length) return EMPTY_QUOTE_CONTEXTS;
+  const ids = new Set(collectComposerContextReferences(prompt).map(({ contextId }) => contextId));
+  return records.filter(({ contextId }) => ids.has(contextId));
 }
 
 export function producerIdFromComposerContextId(

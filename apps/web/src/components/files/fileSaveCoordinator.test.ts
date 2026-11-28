@@ -108,5 +108,9 @@ describe("FileSaveCoordinator", () => {
     await Promise.resolve();
     expect(onPendingChange).toHaveBeenCalledWith(true);
     expect(onPendingChange).not.toHaveBeenCalledWith(false);
+    expect(coordinator.discard("an older draft")).toBe(false);
+    expect(coordinator.discard("latest")).toBe(true);
+    expect(onPendingChange).toHaveBeenLastCalledWith(false);
+    expect(await coordinator.flushPending()).toBe(true);
   });
 });

@@ -162,6 +162,61 @@ describe("CDP relay", () => {
 });
 
 describe("CDP relay extra sessions", () => {
+  it("relays extra sessions only to attached iframes in the preview", async () => {
+    const send = vi.fn<CdpRelayTarget["send"]>(async () => ({}));
+    const written: Array<Record<string, unknown>> = [];
+    const relay = makeRelay(makeTarget(send), (raw) => written.push(JSON.parse(raw)));
+    relay.receive(JSON.stringify({ id: 1, method: "Target.setAutoAttach", params: {} }));
+    relay.receive(JSON.stringify({ id: 2, method: "Target.attachToBrowserTarget" }));
+    await settle();
+    const browserSession = (written.find((m) => m["id"] === 2)!["result"] as { sessionId: string })
+      .sessionId;
+    relay.event(
+      "Target.attachedToTarget",
+      {
+        sessionId: "native-iframe",
+        targetInfo: { type: "iframe", targetId: "ARTICLE" },
+      },
+      undefined,
+    );
+    relay.event(
+      "Target.attachedToTarget",
+      {
+        sessionId: "native-worker",
+        targetInfo: { type: "worker", targetId: "WORKER" },
+      },
+      undefined,
+    );
+    const attach = (id: number, targetId: string) =>
+      relay.receive(
+        JSON.stringify({
+          id,
+          method: "Target.attachToTarget",
+          sessionId: browserSession,
+          params: { targetId },
+        }),
+      );
+    attach(3, "ARTICLE");
+    attach(4, "WORKER");
+    await settle();
+    const alias = (written.find((m) => m["id"] === 3)!["result"] as { sessionId: string })
+      .sessionId;
+    expect(alias).not.toBe("native-iframe");
+    expect(written.find((m) => m["id"] === 4)).toHaveProperty("error");
+    relay.receive(JSON.stringify({ id: 5, method: "Page.getFrameTree", sessionId: alias }));
+    await settle();
+    expect(send).toHaveBeenLastCalledWith("Page.getFrameTree", {}, "native-iframe", undefined);
+    relay.event("Target.detachedFromTarget", { sessionId: "native-iframe" }, undefined);
+    expect(written).toContainEqual({
+      method: "Target.detachedFromTarget",
+      params: { sessionId: alias },
+      sessionId: browserSession,
+    });
+    attach(6, "ARTICLE");
+    await settle();
+    expect(written.find((m) => m["id"] === 6)).toHaveProperty("error");
+  });
+
   it("gives a second page session the page's commands and events", async () => {
     const send = vi.fn<CdpRelayTarget["send"]>(async () => ({}));
     const written: Array<Record<string, unknown>> = [];

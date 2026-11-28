@@ -1,3 +1,5 @@
+import { useProject } from "~/state/entities";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useGT } from "gt-react";
 import type {
   EditorId,
@@ -74,7 +76,7 @@ interface RightPanelFileProps {
   readonly availableEditors: ReadonlyArray<EditorId>;
   readonly pendingSurfaceIds: ReadonlySet<string>;
   readonly onOpenFile: (relativePath: string, tabMode?: FileTabMode) => void;
-  readonly onPendingChange: (relativePath: string, pending: boolean) => void;
+  readonly onPendingChange: (relativePath: string, pending: boolean, projectRoot?: boolean) => void;
 }
 
 export function RightPanelSurfaceContent(props: {
@@ -107,6 +109,15 @@ export function RightPanelSurfaceContent(props: {
 }) {
   const { surface, threadRef, visible, onCloseSurface } = props;
   const gt = useGT();
+  const fileProject = useProject(
+    surface?.kind === "file" && surface.projectRoot === true && props.files.projectId
+      ? { environmentId: props.environmentId, projectId: props.files.projectId }
+      : null,
+  );
+  const useProjectRoot = surface?.kind === "file" && surface.projectRoot === true;
+  const onFilePendingChange = useStableCallback((relativePath: string, pending: boolean) =>
+    props.files.onPendingChange(relativePath, pending, useProjectRoot),
+  );
   if (surface === null) return null;
   switch (surface.kind) {
     case "preview":
@@ -311,15 +322,14 @@ export function RightPanelSurfaceContent(props: {
     case "file": {
       const files = props.files;
       const attachment = surface.kind === "file" ? surface.attachment : undefined;
-      if (!attachment && (files.projectName === null || !files.workspaceRoot)) return null;
+      const cwd = useProjectRoot ? fileProject?.workspaceRoot : files.workspaceRoot;
+      if (!attachment && (files.projectName === null || !cwd)) return null;
       return (
         <Suspense fallback={null}>
           <FilePreviewPanel
-            key={`${props.environmentId}:${
-              attachment ? `attachment:${attachment.id}` : files.workspaceRoot
-            }`}
+            key={`${props.environmentId}:${attachment ? `attachment:${attachment.id}` : cwd}`}
             environmentId={props.environmentId}
-            cwd={files.workspaceRoot ?? ""}
+            cwd={cwd ?? ""}
             projectName={files.projectName ?? ""}
             projectId={files.projectId}
             threadRef={threadRef}
@@ -327,11 +337,17 @@ export function RightPanelSurfaceContent(props: {
             keybindings={props.keybindings}
             availableEditors={files.availableEditors}
             openInShortcutEnabled={visible}
-            relativePath={surface.kind === "file" ? surface.relativePath : null}
+            relativePath={surface.kind === "file" ? surface.relativePath || null : null}
             {...(attachment ? { attachment } : {})}
             revealLine={surface.kind === "file" ? (surface.revealLine ?? null) : null}
             revealRequestId={surface.kind === "file" ? surface.revealRequestId : 0}
-            onOpenFile={files.onOpenFile}
+            bookQuotation={surface.kind === "file" ? surface.bookQuotation : undefined}
+            onOpenFile={
+              useProjectRoot
+                ? (path) =>
+                    useRightPanelStore.getState().openFile(threadRef, path, undefined, "kept", "project")
+                : files.onOpenFile
+            }
             onAttachFile={files.onAttachFile}
             onNavigateFolder={(relativePath, folderTrail, keepSource) =>
               useRightPanelStore
@@ -339,7 +355,7 @@ export function RightPanelSurfaceContent(props: {
                 .navigateFolder(threadRef, surface.id, relativePath, folderTrail, keepSource)
             }
             folderTrail={surface.folderTrail}
-            onPendingChange={files.onPendingChange}
+            onPendingChange={onFilePendingChange}
             selectedFilePending={surface.kind === "file" && files.pendingSurfaceIds.has(surface.id)}
             workspaceMutationId={props.workspaceMutationId}
           />

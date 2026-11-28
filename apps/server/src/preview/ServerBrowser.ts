@@ -17,6 +17,7 @@ import {
   PREVIEW_AUTOMATION_SERVER_OPERATIONS,
   PreviewViewportSetting as PreviewViewportSettingSchema,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  type StairWebSelection,
   type PreviewAutomationActionEvent,
   type PreviewAutomationClickInput,
   type PreviewAutomationDialogInput,
@@ -93,6 +94,11 @@ import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as PreviewManager from "./Manager.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
+import {
+  captureQuotation,
+  isQuotationFrameCurrent,
+  type BrowserQuotation,
+} from "./ServerBrowserQuotation.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.ts";
@@ -342,6 +348,12 @@ export type ServerBrowserViewerOutput =
       readonly editable: boolean;
     }
   | { readonly _tag: "clipboard"; readonly text: string }
+  | { readonly _tag: "quotationOffer"; readonly id: string; readonly available: boolean }
+  | {
+      readonly _tag: "quotation";
+      readonly id: string;
+      readonly selection: StairWebSelection | null;
+    }
   | {
       readonly _tag: "pointer";
       readonly phase: "move" | "click";
@@ -436,6 +448,14 @@ interface ViewerState {
     readonly id: string;
     readonly objectId: string;
     readonly session: CDPSession;
+  } | null;
+  quotation: {
+    readonly id: string;
+    readonly captured: BrowserQuotation;
+    readonly tabUrl: string;
+    readonly navigation: number;
+    readonly control: number;
+    readonly expiresAt: number;
   } | null;
   readonly push: (output: ServerBrowserViewerOutput) => void;
   readonly pause: () => Promise<void>;
@@ -1592,10 +1612,10 @@ const make = Effect.gen(function* () {
       }
       // Same-document navigations (SPA routes) fire no load event.
       if (frame === page.mainFrame() && !tab.loading) void reportLoaded(tab);
-      if (!desktop) void recordFrameCopies(tab, frame);
+      if (!desktop) void prepareFrameSession(tab, frame);
     });
     // An adopted popup's frames may have loaded before the tab listened.
-    if (adopted) for (const frame of page.frames()) void recordFrameCopies(tab, frame);
+    if (adopted) for (const frame of page.frames()) void prepareFrameSession(tab, frame);
     page.on("requestfailed", (request) => {
       const errorText = request.failure()?.errorText ?? "";
       pushBounded(tab.networkEntries, {
@@ -1960,27 +1980,42 @@ const make = Effect.gen(function* () {
     });
   };
 
-  /** Out-of-process frames need their own copy-recording session until target closure. */
-  const recordFrameCopies = async (tab: ServerTab, frame: Frame) => {
-    if (frame === tab.page.mainFrame() || tab.frameSessions.has(frame)) return;
+  /** Out-of-process frames need their own session until target closure. */
+  const prepareFrameSession = async (tab: ServerTab, frame: Frame) => {
+    if (tab.closing || frame === tab.page.mainFrame() || frame.isDetached()) return null;
+    const cached = tab.frameSessions.get(frame);
+    if (cached) return cached;
 
     const cdp = await tab.page
       .context()
       .newCDPSession(frame)
       .catch(() => null);
-    if (!cdp) return;
-    if (tab.frameSessions.has(frame) || frame.isDetached()) {
+    if (!cdp) return null;
+    if (tab.closing || tab.frameSessions.has(frame) || frame.isDetached()) {
       await cdp.detach().catch(constVoid);
-      return;
+      return tab.frameSessions.get(frame) ?? null;
     }
     tab.frameSessions.set(frame, cdp);
     cdp.on("close", () => {
       if (tab.frameSessions.get(frame) !== cdp) return;
       tab.frameSessions.delete(frame);
 
-      if (!frame.isDetached()) void recordFrameCopies(tab, frame);
+      if (!frame.isDetached()) void prepareFrameSession(tab, frame);
     });
-    await recordCopies(cdp).catch(constVoid);
+    if (!tab.desktop) await recordCopies(cdp).catch(constVoid);
+    return cdp;
+  };
+
+  const quotationFrameSession = async (tab: ServerTab, frameId: string) => {
+    const candidates = await Promise.all(
+      tab.page.frames().map(async (frame) => {
+        const session = await prepareFrameSession(tab, frame);
+        if (!session) return null;
+        const tree = await session.send("Page.getFrameTree").catch(() => null);
+        return tree?.frameTree.frame.id === frameId ? session : null;
+      }),
+    );
+    return candidates.find((session) => session !== null) ?? null;
   };
 
   const takeSessionCopies = async (cdp: CDPSession, since: number, until: number) => {
@@ -3501,6 +3536,14 @@ const make = Effect.gen(function* () {
     viewer.push({ _tag: "selectMenu", id: viewer.selectMenu.id, ...menu });
   };
 
+  const readViewerQuotation = <A>(read: () => Promise<A>) =>
+    runPromise(
+      Effect.promise(() => read().catch(() => null)).pipe(
+        Effect.timeoutOption(DESKTOP_VIEWPORT_READ_TIMEOUT),
+        Effect.map(Option.getOrNull),
+      ),
+    );
+
   const dispatchViewerInput = async (
     tab: ServerTab,
     session: CDPSession,
@@ -3511,6 +3554,69 @@ const make = Effect.gen(function* () {
     if (!message) return;
     const modifiers = modifiersOf(message);
     switch (message.type) {
+      case "offerQuotation": {
+        const id = message.id;
+        if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id)) return;
+        viewer.quotation = null;
+        const reply = (available: boolean) =>
+          viewer.push({ _tag: "quotationOffer", id, available });
+        if (tab.loading || tab.dialog) return reply(false);
+        const tabUrl = tab.page.url();
+        const navigation = tab.navigationGeneration;
+        const control = tab.control.generation;
+        const captured = await readViewerQuotation(() =>
+          captureQuotation(session, { x: num(message.x), y: num(message.y) }, (frameId) =>
+            quotationFrameSession(tab, frameId),
+          ),
+        );
+        if (
+          captured === null ||
+          tab.page.url() !== tabUrl ||
+          tab.navigationGeneration !== navigation ||
+          tab.control.generation !== control ||
+          tab.closing ||
+          tab.loading ||
+          tab.dialog
+        )
+          return reply(false);
+        viewer.quotation = {
+          id,
+          captured,
+          tabUrl,
+          navigation,
+          control,
+          expiresAt: Date.now() + 60_000,
+        };
+        reply(true);
+        return;
+      }
+      case "takeQuotation": {
+        if (typeof message.id !== "string" || !/^[a-f0-9-]{36}$/.test(message.id)) return;
+        const quotation = viewer.quotation;
+        if (quotation === null || quotation.id !== message.id) {
+          viewer.push({ _tag: "quotation", id: message.id, selection: null });
+          return;
+        }
+        viewer.quotation = null;
+        const isTabCurrent = () =>
+          !tab.closing &&
+          !tab.loading &&
+          !tab.dialog &&
+          quotation.expiresAt > Date.now() &&
+          tab.control.generation === quotation.control &&
+          tab.navigationGeneration === quotation.navigation &&
+          tab.page.url() === quotation.tabUrl;
+        const current =
+          isTabCurrent() &&
+          (await readViewerQuotation(() => isQuotationFrameCurrent(quotation.captured.frame))) &&
+          isTabCurrent();
+        viewer.push({
+          _tag: "quotation",
+          id: quotation.id,
+          selection: current ? quotation.captured.selection : null,
+        });
+        return;
+      }
       case "mouse": {
         const action = message.action;
         const left = message.button === "left";
@@ -3861,6 +3967,7 @@ const make = Effect.gen(function* () {
       pressedButtons: new Map(),
       selectPress: null,
       selectMenu: null,
+      quotation: null,
       push: (next) => {
         // Dropped frames must still release Chromium.
         if (Queue.offerUnsafe(output, next)) return;

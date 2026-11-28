@@ -2,6 +2,7 @@
 // or non-blocking open flags, and the response must keep the validated descriptor.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeCrypto from "node:crypto";
 
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import * as Effect from "effect/Effect";
@@ -142,3 +143,34 @@ export const streamMediaFile = (file: OpenMediaFile, offset: bigint, bytesToRead
       }),
   });
 };
+
+/** Compute a digest from the already validated descriptor, and reject a changing file. */
+export const mediaFileContentFingerprint = Effect.fn("MediaFile.contentFingerprint")(function* (
+  filePath: string,
+  file: OpenMediaFile,
+) {
+  const size = Number(file.info.size);
+  const fingerprint = yield* Effect.tryPromise({
+    try: async (signal) => {
+      const hash = NodeCrypto.createHash("sha256");
+      const buffer = new Uint8Array(Math.min(size, 64 * 1024));
+      let position = 0;
+      while (position < size) {
+        signal.throwIfAborted();
+        const { bytesRead } = await file.handle.read(
+          buffer,
+          0,
+          Math.min(buffer.length, size - position),
+          position,
+        );
+        if (bytesRead === 0) return undefined;
+        hash.update(buffer.subarray(0, bytesRead));
+        position += bytesRead;
+      }
+      return hash.digest("hex");
+    },
+    catch: (cause) => new MediaFileReadError({ path: filePath, cause }),
+  });
+  const after = yield* statMediaFile(filePath, file);
+  return mediaFileRevision(after) === mediaFileRevision(file.info) ? fingerprint : undefined;
+});

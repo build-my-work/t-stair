@@ -96,6 +96,9 @@ import {
   TimelineRowTimestamp,
 } from "./TimelineRowParts";
 import { UserMessageContextReferenceChip } from "./UserMessageContextChips";
+import { AssistantCitationSource } from "./AssistantCitationSource";
+import { isStairQuoteRecord } from "@t3tools/contracts";
+import { StairQuoteChip } from "~/stair/QuoteChip";
 import {
   resolvePreviewAnnotationImage,
   userMessageFileLabel,
@@ -345,11 +348,37 @@ function ThreadMovedRow(props: {
   );
 }
 
+function UserQuotationSource({
+  row,
+  children,
+}: {
+  row: Extract<TimelineRow, { kind: "message" }>;
+  children: ReactNode;
+}) {
+  const ctx = use(TimelineRowCtx);
+  return (
+    <AssistantCitationSource
+      userMessage
+      messageId={row.message.id}
+      {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+      itemKey={row.id}
+      request={ctx.citationRequest}
+      listRef={ctx.listRef}
+    >
+      {children}
+    </AssistantCitationSource>
+  );
+}
+
 /** Automation prompts are long, repeated runbooks; a folded bubble keeps them out of the way. */
 function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
-  const [expanded, setExpanded] = useState(false);
+  const [manuallyExpanded, setExpanded] = useState(false);
+  const expanded =
+    manuallyExpanded ||
+    (ctx.citationRequest?.userMessage === true &&
+      ctx.citationRequest.citation.messageId === row.message.id);
   const revealRef = findRevealRef(() => setExpanded(true));
   const { text, scheduledTaskId } = resolveUserMessagePresentation(row.message);
   const summary =
@@ -396,7 +425,9 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
             className={cn("px-3 pb-3", !ctx.findActive && "max-h-96 overflow-auto")}
             data-thread-find-text="true"
           >
-            <UserMessageBody text={text} skills={ctx.skills} markdownCwd={ctx.markdownCwd} />
+            <UserQuotationSource row={row}>
+              <UserMessageBody text={text} skills={ctx.skills} markdownCwd={ctx.markdownCwd} />
+            </UserQuotationSource>
           </div>
         ) : null}
       </div>
@@ -545,7 +576,11 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const userMessage = resolveUserMessagePresentation(row.message);
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
   const folded = userMessage.attribution === "agent";
-  const [expanded, setExpanded] = useState(false);
+  const [manuallyExpanded, setExpanded] = useState(false);
+  const revealingQuote =
+    ctx.citationRequest?.userMessage === true &&
+    ctx.citationRequest.citation.messageId === row.message.id;
+  const expanded = manuallyExpanded || revealingQuote;
   const revealFoldRef = findRevealRef(() => setExpanded(true));
   const senderShell = useQuietThreadShell(folded ? senderRef : null);
   const senderTitle = senderShell?.title.trim() || row.message.linkedSender?.title.trim();
@@ -748,7 +783,11 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     event.clipboardData.setData(COMPOSER_CONTEXT_CLIPBOARD_MIME, fragment);
   };
   const renderContextReference = (reference: ChatMarkdownContextReference) => {
-    const record = asKnownContextRecord(resolvedContext.recordsById.get(reference.contextId));
+    const contextRecord = resolvedContext.recordsById.get(reference.contextId);
+    if (reference.kind === "stair-doc-quote" && isStairQuoteRecord(contextRecord)) {
+      return <StairQuoteChip record={contextRecord} />;
+    }
+    const record = asKnownContextRecord(contextRecord);
     if (record?.kind === "file" && userAudio.some((file) => file.id === record.attachmentId))
       return null;
     const annotationImage =
@@ -1155,13 +1194,15 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
             ) : null}
             {fileCardsOnly || audioOnly ? null : (
               <div onCopyCapture={onBodyCopyCapture}>
-                <CollapsibleUserMessageBody
-                  text={resolvedContext.text}
-                  renderContextReference={renderContextReference}
-                  skills={ctx.skills}
-                  markdownCwd={ctx.markdownCwd}
-                  collapsible={!folded}
-                />
+                <UserQuotationSource row={row}>
+                  <CollapsibleUserMessageBody
+                    text={resolvedContext.text}
+                    renderContextReference={renderContextReference}
+                    skills={ctx.skills}
+                    markdownCwd={ctx.markdownCwd}
+                    collapsible={!folded && !revealingQuote}
+                  />
+                </UserQuotationSource>
               </div>
             )}
           </div>

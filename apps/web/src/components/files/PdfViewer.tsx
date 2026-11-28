@@ -1,9 +1,23 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  captureReadingSelection,
+  observeReadingRanges,
+  type ReadingSelection,
+} from "~/stair/readingRange";
+import { BookReadingActions, type BookSelection, useBookReading } from "~/stair/Reader";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { FilePasswordPrompt } from "./FilePasswordPrompt";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   useEffect,
   useEffectEvent,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -27,6 +41,8 @@ import {
   FileSurfaceLoading,
   selectRenderedContentOnSelectAll,
 } from "./fileSurfaceChrome";
+import { randomUUID } from "~/lib/utils";
+import { matchesBookFingerprint } from "./fileContentRevision";
 import { readBoundedDocument } from "./readBoundedDocument";
 import { previewErrorText } from "./previewFailureMessages";
 import { previewDownloadFailure, type PreviewFailure } from "./previewFailure";
@@ -87,13 +103,27 @@ function PdfPage(props: {
   onError: (error: string) => void;
   onPageLink: (index: number) => void;
   onOpenLink: ((url: string, event: MouseEvent) => void) | undefined;
+  highlights?: ReadonlyArray<ReadingSelection>;
+  reveal?: ReadingSelection | undefined;
+  onRevealed?: (selection: ReadingSelection) => void;
+  onSelected?: ((selection: ReadingSelection | null) => void) | undefined;
 }) {
   const gt = useGT();
   const [links, setLinks] = useState<readonly PdfLink[]>([]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const text = useRef<HTMLDivElement>(null);
   const painted = useRef<PDFDocumentProxy>(null);
-  const { document: pdf, index, width, onSize, onError } = props;
+  const { document: pdf, index, width, onSize, onError, highlights, reveal } = props;
+  const markId = useId();
+  const onRevealed = useEffectEvent((selection: ReadingSelection) => props.onRevealed?.(selection));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Highlight ranges in the asynchronously rendered PDF text layer.
+  useEffect(() => {
+    if (!text.current || (!highlights?.length && !reveal)) return;
+    return observeReadingRanges(text.current, markId, highlights ?? [], reveal, onRevealed, {
+      // Centering a range near the start can bring the previous page back into view.
+      revealBlock: "nearest",
+    });
+  }, [highlights, markId, reveal]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Render the PDF page canvas and text layer, cancelling tasks and releasing pdf.js page resources on cleanup.
   useEffect(() => {
     let cancelled = false;
@@ -206,7 +236,16 @@ function PdfPage(props: {
         aria-label={gt`Page ${{ number: String(index + 1) }}`}
         className="block h-full w-full"
       />
-      <div ref={text} data-pdf-text-layer />
+      <div
+        ref={text}
+        data-pdf-text-layer
+        onMouseUp={() =>
+          props.onSelected?.(text.current ? captureReadingSelection(text.current) : null)
+        }
+        onKeyUp={() =>
+          props.onSelected?.(text.current ? captureReadingSelection(text.current) : null)
+        }
+      />
       {links.length ? (
         <div className="pointer-events-none absolute inset-0">
           {links.map((link) => {
@@ -266,16 +305,78 @@ export default function PdfViewer(props: {
   onViewChange?: (view: PdfViewState) => void;
   onOpenLink?: (url: string, event: MouseEvent) => void;
   actions?: ReactNode;
+  renewSource?: (() => Promise<string | null>) | undefined;
 }) {
   const gt = useGT();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const reading = useBookReading();
+  const fingerprint = reading?.book.revision;
+  const highlights = reading?.state.highlights;
+  const pageHighlights = (() => {
+    const byPage = new Map<number, ReadingSelection[]>();
+    for (const entry of highlights ?? []) {
+      if (entry.locator.kind !== "pdf") continue;
+      const page = entry.locator.page;
+      const existing = byPage.get(page);
+      if (existing) existing.push(entry);
+      else byPage.set(page, [entry]);
+    }
+    return byPage;
+  })();
+  const readingProgress = reading?.state.progress;
+  const revealedSource = reading?.reveal?.locator.kind === "pdf" ? reading.reveal : null;
+  const hasReading = reading !== null;
+  const [readingSelection, setReadingSelection] = useState<BookSelection | null>(null);
+  const [reveal, setReveal] = useState<(ReadingSelection & { page: number }) | null>(() =>
+    revealedSource?.locator.kind === "pdf"
+      ? { ...revealedSource, page: revealedSource.locator.page }
+      : null,
+  );
+  const [pageLabels, setPageLabels] = useState<readonly string[]>([]);
+  const [outline, setOutline] = useState<readonly { title: string; page: number; depth: number }[]>(
+    [],
+  );
   const [savedPosition] = useState(() =>
     props.positionKey === undefined ? undefined : positions.get(props.positionKey),
   );
-  const [initialView] = useState<PdfViewState>(
-    () => savedPosition ?? props.initialView ?? { page: 0, offset: 0, zoom: null, left: 0 },
+  const [initialView] = useState<PdfViewState>(() =>
+    revealedSource?.locator.kind === "pdf"
+      ? { page: revealedSource.locator.page, offset: 0, zoom: null, left: 0 }
+      : (savedPosition ??
+        (readingProgress?.kind === "pdf" ? readingProgress : undefined) ??
+        props.initialView ?? { page: 0, offset: 0, zoom: null, left: 0 }),
   );
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Load page labels and the authored outline from the current PDF.
+  useEffect(() => {
+    if (!pdf || !hasReading) return;
+    let active = true;
+    void pdf
+      .getPageLabels()
+      .then((labels) => {
+        if (active) setPageLabels(labels ?? []);
+      })
+      .catch(() => undefined);
+    void pdf
+      .getOutline()
+      .then(async (items) => {
+        const entries: Array<{ title: string; page: number; depth: number }> = [];
+        const visit = async (nodes: NonNullable<typeof items>, depth: number) => {
+          for (const item of nodes) {
+            if (!active || entries.length >= 250) return;
+            const page = await pdfLinkPage(pdf, item.dest).catch(() => null);
+            if (page !== null) entries.push({ title: item.title, page, depth });
+            if (depth < 7) await visit(item.items, depth + 1);
+          }
+        };
+        await visit(items ?? [], 0);
+        if (active) setOutline(entries);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [pdf, hasReading]);
   const [error, setError] = useState<string | null>(null);
   const [downloadTooLarge, setDownloadTooLarge] = useState<PreviewFailure | null>(null);
   const [loadAnyway, setLoadAnyway] = useState(false);
@@ -339,6 +440,9 @@ export default function PdfViewer(props: {
         controller.signal.throwIfAborted();
         setRetrying(false);
         if (timeout === undefined) timeout = startTimeout();
+        if (fingerprint && !(await matchesBookFingerprint(bytes, fingerprint, controller.signal)))
+          throw new Error(m(msg("The file could not be loaded. Close it and try again.")));
+        controller.signal.throwIfAborted();
         task = openPdf(bytes);
         task.onPassword = (updatePassword: (password: string) => void, reason: number) => {
           if (controller.signal.aborted) return;
@@ -388,14 +492,19 @@ export default function PdfViewer(props: {
       clearTimeout(timeout);
       void task?.destroy();
     };
-  }, [src, revision, initialPage, savedPosition, allowLargeFile]);
+  }, [src, revision, initialPage, savedPosition, allowLargeFile, fingerprint]);
   const retry = () => {
     closeFind();
     setError(null);
     setDownloadTooLarge(null);
     setPdf(null);
-    setRetrying(true);
-    setRevision((value) => value + 1);
+    const restart = (renewed: string | null) => {
+      if (renewed) setSrc(renewed);
+      setRetrying(renewed === null);
+      setRevision((value) => value + 1);
+    };
+    if (props.renewSource) void props.renewSource().then(restart, () => restart(null));
+    else restart(null);
   };
   const showLoadAnyway = downloadTooLarge !== null && !allowLargeFile;
   const loadLargePdf = () => {
@@ -436,7 +545,10 @@ export default function PdfViewer(props: {
       zoom,
       left: node.scrollLeft,
     };
-    if (notify) props.onViewChange?.(view);
+    if (notify) {
+      props.onViewChange?.(view);
+      reading?.saveProgress({ kind: "pdf", ...view, left: Math.max(0, view.left) });
+    }
     if (props.positionKey !== undefined) {
       positions.delete(props.positionKey);
       positions.set(props.positionKey, { ...view, width, ratios });
@@ -597,8 +709,8 @@ export default function PdfViewer(props: {
             {gt`${plural(
               { count: pdf.numPages },
               {
-                one: part`${{ current: String(current + 1) }} / ${{ count: pdf.numPages }} page`,
-                other: part`${{ current: String(current + 1) }} / ${{ count: pdf.numPages }} pages`,
+                one: part`${{ current: (pageLabels[current] || String(current + 1)) }} / ${{ count: pdf.numPages }} page`,
+                other: part`${{ current: (pageLabels[current] || String(current + 1)) }} / ${{ count: pdf.numPages }} pages`,
               },
             )}`}
           </span>
@@ -643,8 +755,39 @@ export default function PdfViewer(props: {
           >
             <PlusIcon className="size-3.5" />
           </FileSurfaceAction>
+          {outline.length > 0 ? (
+            <Select
+              value={null}
+              onValueChange={(value) => {
+                if (value !== null && outline[value]) showPage(outline[value].page);
+              }}
+            >
+              <SelectTrigger aria-label={gt`PDF contents`} size="xs">
+                <SelectValue placeholder={gt`Contents`} />
+              </SelectTrigger>
+              <SelectPopup>
+                {outline.map((entry, index) => (
+                  // oxlint-disable-next-line react/no-array-index-key -- An authored PDF outline can repeat both label and page.
+                  <SelectItem key={index} value={index}>
+                    {` `.repeat(entry.depth * 2)}
+                    {entry.title}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          ) : null}
           {props.actions}
         </div>
+      ) : null}
+      {reading ? (
+        <BookReadingActions
+          selection={readingSelection}
+          onReveal={(entry) => {
+            if (entry.locator.kind !== "pdf") return;
+            setReveal({ page: entry.locator.page, locator: entry.locator, text: entry.text });
+            showPage(entry.locator.page);
+          }}
+        />
       ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         {ready && findOpen ? (
@@ -779,6 +922,31 @@ export default function PdfViewer(props: {
                     onError={setError}
                     onPageLink={showPage}
                     onOpenLink={props.onOpenLink}
+                    {...(reading
+                      ? {
+                          ...(pageHighlights.has(index)
+                            ? { highlights: pageHighlights.get(index)! }
+                            : {}),
+                          reveal: reveal?.page === index ? reveal : undefined,
+                          onRevealed: (selection) =>
+                            setReveal((current) => (current === selection ? null : current)),
+                          onSelected: (selection) =>
+                            setReadingSelection(
+                              selection
+                                ? {
+                                    requestId: randomUUID(),
+                                    text: selection.text,
+                                    locator: {
+                                      ...selection.locator,
+                                      kind: "pdf",
+                                      page: index,
+                                      pageLabel: pageLabels[index] || String(index + 1),
+                                    },
+                                  }
+                                : null,
+                            ),
+                        }
+                      : {})}
                   />
                 </div>
               ))}

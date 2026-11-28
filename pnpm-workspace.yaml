@@ -18,6 +18,7 @@ allowBuilds:
   # Keep the key: pnpm fails installs that still record a removed `true`.
   electron: false
   electron-winstaller: false
+  es5-ext: false
   esbuild: true
   # Ships prebuilds; its host-architecture probe triggers source builds during cross-packaging.
   koffi: false
@@ -119,6 +120,7 @@ overrides:
   mdast-util-math: 3.0.0
   micromark-extension-llm-math: 3.1.0
   micromark: 4.0.2
+  "mdast-util-from-markdown@1>micromark": 3.2.0
   mdast-util-to-hast: 13.2.1
   alchemy: "catalog:"
   expo-audio: 58.0.12
@@ -146,6 +148,7 @@ overrides:
   app-builder-lib: 26.16.1
   electron-updater: 6.8.9
   "@opencode-ai/sdk": 1.15.13
+  "epubjs>@xmldom/xmldom": 0.8.15
   expo-modules-core: 58.1.0
   # Keep jsdom's optional peer consistent so Vite+ has one test-runner instance.
   "@exodus/bytes>@noble/hashes": "1.8.0"
@@ -325,6 +328,9 @@ patchedDependencies:
   # knip --cache reuses a config file's result while the config is unchanged, even after a file it
   # imports changes, so warm runs report stale setup files. Config files are loaded on every run.
   knip@6.53.0: patches/knip@6.53.0.patch
+  # The published stylesheet has malformed var() references rejected by Lightning CSS.
+  "@ttsworld/drawnix@0.4.0-notes.7": patches/@ttsworld__drawnix@0.4.0-notes.7.patch
+  "@clerk/electron@0.1.25": patches/@clerk__electron@0.1.25.patch
 
 # Unmet peers fail resolution, so a pin outside a dependency's peer range is
 # caught when the lockfile changes instead of scrolling past as a warning.

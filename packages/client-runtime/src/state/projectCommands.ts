@@ -2,6 +2,7 @@ import { msg } from "gt-i18n";
 import { type MarkedText, markedTextEnglish } from "../errors/translatable.ts";
 import {
   type EnvironmentId,
+  type ProjectCreateMindmapInput,
   ProjectId,
   type ProjectReadFileResult,
   type ScopedProjectRef,
@@ -27,11 +28,12 @@ import {
   createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 import { createProject, deleteProject, updateProject } from "../operations/commands.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createFileMetadataAtoms } from "./fileMetadata.ts";
-import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
+import { isHostPath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
 
 export type {
   CreateProjectInput,
@@ -42,7 +44,7 @@ export type {
 export type OptimisticProjectFile = {
   readonly data: ProjectReadFileResult;
 } & (
-  | { readonly saved: false }
+  | { readonly saved: false; readonly drawnixBaseContents?: string }
   | {
       readonly saved: true;
       /** Only this query's next successful answer can replace the saved contents. */
@@ -61,7 +63,7 @@ function optimisticProjectFileKey(target: OptimisticProjectFileTarget): string {
 }
 
 function writtenFilePaths(
-  input: EnvironmentRpcInput<typeof WS_METHODS.projectsWriteFile>,
+  input: ProjectCreateMindmapInput,
   result: EnvironmentRpcSuccess<typeof WS_METHODS.projectsWriteFile>,
 ) {
   return new Set(
@@ -90,6 +92,7 @@ export function createProjectEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | SecureRandom.SecureRandom | R, E>,
   options: {
     readonly projectAtom: (ref: ScopedProjectRef) => Atom.Atom<EnvironmentProject | null>;
+    readonly mindmapsEnabledAtom?: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
   },
 ) {
   const fileMetadata = createFileMetadataAtoms(runtime);
@@ -100,6 +103,11 @@ export function createProjectEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:projects:optimistic-file:${key}`),
     ),
   );
+  const drawnixChanges = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:projects:watch-drawnix",
+    tag: WS_METHODS.projectsWatchDrawnix,
+    idleTtlMs: 0,
+  });
   const readFile = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:projects:read-file",
     tag: WS_METHODS.projectsReadFile,
@@ -107,6 +115,19 @@ export function createProjectEnvironmentAtoms<R, E>(
     // keeps the last contents on screen while that read runs.
     staleTimeMs: 0,
     idleTtlMs: 5 * 60_000,
+    refreshTrigger: ({ environmentId, input: { cwd, relativePath, includeRevision } }) => {
+      const enabled = options.mindmapsEnabledAtom?.(environmentId);
+      if (
+        !enabled ||
+        !includeRevision ||
+        isHostPath(relativePath) ||
+        !/\.drawnix$/i.test(relativePath)
+      )
+        return undefined;
+      return Atom.make((get) =>
+        get(enabled) ? get(drawnixChanges({ environmentId, input: { cwd, relativePath } })) : null,
+      );
+    },
     onAnswer: (target, _value, registry): Effect.Effect<void> =>
       Effect.sync(() => {
         const atom = optimisticFileFamily(
@@ -128,7 +149,47 @@ export function createProjectEnvironmentAtoms<R, E>(
     key: ({ environmentId, input }: { environmentId: string; input: { projectId: string } }) =>
       JSON.stringify([environmentId, input.projectId]),
   };
+  const readBook = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:projects:read-book",
+    tag: WS_METHODS.projectsReadBook,
+    staleTimeMs: 0,
+    idleTtlMs: 60_000,
+  });
+  const fileWriteConcurrency = {
+    mode: "serial" as const,
+    key: ({
+      environmentId,
+      input,
+    }: {
+      environmentId: EnvironmentId;
+      input: ProjectCreateMindmapInput;
+    }) => JSON.stringify([environmentId, input.cwd, input.relativePath]),
+  };
+  const refreshWrittenFile = (
+    { environmentId, input }: { environmentId: EnvironmentId; input: ProjectCreateMindmapInput },
+    registry: AtomRegistry.AtomRegistry,
+    result: EnvironmentRpcSuccess<typeof WS_METHODS.projectsWriteFile>,
+  ) =>
+    Effect.sync(() => {
+      for (const path of writtenFilePaths(input, result))
+        fileMetadata.refreshPath(environmentId, path, registry);
+    });
   return {
+    readBook,
+    updateBook: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:update-book",
+      tag: WS_METHODS.projectsUpdateBook,
+      scheduler: fileScheduler,
+      concurrency: {
+        mode: "serial",
+        key: ({ input }) => JSON.stringify(input.book),
+      },
+      onSuccess: ({ environmentId, input }, registry) =>
+        Effect.sync(() => {
+          if (input.change.kind !== "progress")
+            registry.refresh(readBook({ environmentId, input: input.book }));
+        }),
+    }),
     fileMetadata: fileMetadata.metadata,
     fileMetadataThread: fileMetadata.retainThread,
     invalidateFileMetadata: createEnvironmentCommand(runtime, {
@@ -240,26 +301,35 @@ export function createProjectEnvironmentAtoms<R, E>(
       scheduler: projectScheduler,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),
+    appendNote: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:append-note",
+      tag: WS_METHODS.projectsAppendNote,
+    }),
+    createMindmap: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:create-mindmap",
+      tag: WS_METHODS.projectsCreateMindmap,
+      scheduler: fileScheduler,
+      concurrency: fileWriteConcurrency,
+      execute: (input) =>
+        requestGuarded(WS_METHODS.projectsCreateMindmap, input).pipe(
+          Effect.tap((result) =>
+            Effect.forEach(writtenFilePaths(input, result), fileMetadata.invalidate),
+          ),
+        ),
+      onSuccess: refreshWrittenFile,
+    }),
     writeFile: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:write-file",
       tag: WS_METHODS.projectsWriteFile,
       scheduler: fileScheduler,
-      concurrency: {
-        mode: "serial",
-        key: ({ environmentId, input }) =>
-          JSON.stringify([environmentId, input.cwd, input.relativePath]),
-      },
+      concurrency: fileWriteConcurrency,
       execute: (input) =>
         requestGuarded(WS_METHODS.projectsWriteFile, input).pipe(
           Effect.tap((result) =>
             Effect.forEach(writtenFilePaths(input, result), fileMetadata.invalidate),
           ),
         ),
-      onSuccess: ({ environmentId, input }, registry, result) =>
-        Effect.sync(() => {
-          for (const path of writtenFilePaths(input, result))
-            fileMetadata.refreshPath(environmentId, path, registry);
-        }),
+      onSuccess: refreshWrittenFile,
     }),
   };
 }

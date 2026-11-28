@@ -1,3 +1,4 @@
+import { useBookReading } from "~/stair/Reader";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type KeybindingCommand,
@@ -88,6 +89,7 @@ function PdfDocument(props: {
   isLocalFile: boolean;
   threadRef: ScopedThreadRef | undefined;
   actions?: ReactNode;
+  renewSource?: (() => Promise<string | null>) | undefined;
 }) {
   const [view, setView] = useState<PdfViewState>({ page: 0, offset: 0, zoom: null, left: 0 });
   return (
@@ -101,6 +103,7 @@ function PdfDocument(props: {
       onViewChange={setView}
       threadRef={props.threadRef}
       actions={props.actions}
+      renewSource={props.renewSource}
     />
   );
 }
@@ -115,13 +118,16 @@ function PdfDocumentRevision(props: {
   onViewChange: (view: PdfViewState) => void;
   threadRef: ScopedThreadRef | undefined;
   actions?: ReactNode;
+  renewSource?: (() => Promise<string | null>) | undefined;
 }) {
   const [src] = useState(props.src);
   const openLink = useOpenLink(props.threadRef);
   // The Electron shell does not enable PDF plugins. WebKit embeds on iOS
   // expose only the first page, even when pdfViewerEnabled reports support.
+  const reading = useBookReading();
   const native =
     props.isLocalFile &&
+    reading === null &&
     !isElectron &&
     navigator.pdfViewerEnabled &&
     !/iPad|iPhone|iPod/.test(navigator.userAgent) &&
@@ -146,6 +152,7 @@ function PdfDocumentRevision(props: {
           void openLink(url, { event }).catch((cause: unknown) => console.error(cause));
         }}
         actions={props.actions}
+        renewSource={props.renewSource}
       />
     </Suspense>
   );
@@ -168,6 +175,7 @@ export function BrowserDocumentFrame(props: {
   readonly documentId?: string | undefined;
   /** Toolbar actions for the in-app PDF viewer; Chromium's own viewer brings its own. */
   readonly pdfActions?: ReactNode;
+  readonly renewPdfSource?: (() => Promise<string | null>) | undefined;
 }) {
   const key = props.documentKey ?? props.src;
   return props.pdf ? (
@@ -179,6 +187,7 @@ export function BrowserDocumentFrame(props: {
       title={props.title}
       threadRef={props.threadRef}
       actions={props.pdfActions}
+      renewSource={props.renewPdfSource}
     />
   ) : props.htmlRender ? (
     <HtmlRenderDocument

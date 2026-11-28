@@ -40,6 +40,7 @@ export type NotebookCell = {
 };
 
 export type EpubLocation = { readonly index: number; readonly anchor?: string };
+export type EpubContentsEntry = EpubLocation & { readonly title: string; readonly depth?: number };
 export type EpubNarrationCue = {
   readonly src: string;
   readonly begin: number;
@@ -64,7 +65,7 @@ export type OfficeWorkerResult =
       readonly first: number;
       readonly rtl: boolean;
       readonly chapters: readonly { title: string | undefined; linear: boolean }[];
-      readonly contents: readonly (EpubLocation & { title: string })[];
+      readonly contents: readonly EpubContentsEntry[];
     }
   | {
       readonly type: "epub-page";

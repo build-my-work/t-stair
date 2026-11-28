@@ -1,5 +1,6 @@
 import type {
   DesktopBridge,
+  DesktopBrowserQuote,
   DesktopPreviewAnnotationVoiceEvent,
   DesktopPreviewFindResultEvent,
   DesktopPreviewOpenLinkEvent,
@@ -594,6 +595,14 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.on(IpcChannels.PREVIEW_FIND_RESULT_CHANNEL, wrappedListener);
       return () =>
         ipcRenderer.removeListener(IpcChannels.PREVIEW_FIND_RESULT_CHANNEL, wrappedListener);
+    },
+    onBrowserQuote: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, value: unknown) => {
+        if (typeof value === "object" && value !== null) listener(value as DesktopBrowserQuote);
+      };
+      ipcRenderer.on(IpcChannels.PREVIEW_BROWSER_QUOTE_CHANNEL, wrappedListener);
+      return () =>
+        ipcRenderer.removeListener(IpcChannels.PREVIEW_BROWSER_QUOTE_CHANNEL, wrappedListener);
     },
   },
 } satisfies DesktopBridge);

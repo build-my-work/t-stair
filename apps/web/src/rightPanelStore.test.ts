@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
@@ -15,6 +15,7 @@ import {
   selectThreadPanelOpen,
   selectThreadRightPanelState,
   useRightPanelStore,
+  type BookQuotation,
 } from "./rightPanelStore";
 
 const refA = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-A"));
@@ -42,6 +43,50 @@ async function reloadRightPanelStore() {
 }
 
 describe("rightPanelStore", () => {
+  it("keeps Project files distinct from equal paths in a thread worktree", () => {
+    const store = useRightPanelStore.getState();
+    store.openFile(refA, "notes/reading.md");
+    store.openFile(refA, "notes/reading.md", undefined, "project");
+    const surfaces = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces;
+    expect(surfaces().map(({ id }) => id)).toEqual([
+      "file:notes/reading.md",
+      "project-file:notes/reading.md",
+    ]);
+    store.navigateFolder(refA, "project-file:notes/reading.md", "notes", "notes/reading.md");
+    store.navigateFolder(refA, "project-file:notes", "", "notes/reading.md");
+    expect(surfaces().find(({ id }) => id === "project-file:")).toMatchObject({
+      projectRoot: true,
+      relativePath: "",
+    });
+    expect(surfaces().some(({ id }) => id === "file:notes/reading.md")).toBe(true);
+  });
+
+  it("discards a pending book quotation when its tab is left or restored", async () => {
+    const store = useRightPanelStore.getState();
+    const quotation: BookQuotation = {
+      id: "read-from-citation",
+      projectId: ProjectId.make("project"),
+      workspaceRoot: "/workspace",
+      revision: "book-revision",
+      text: "A saved quotation",
+      locator: { kind: "pdf", page: 0, pageLabel: "1", start: 0 },
+    };
+    const active = () =>
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA);
+    store.openFile(refA, "book.pdf", undefined, "project", quotation);
+    expect(active()).toMatchObject({ bookQuotation: quotation });
+
+    store.openFile(refA, "notes.md", undefined, "project");
+    store.activateSurface(refA, "project-file:book.pdf");
+    expect(active()).not.toHaveProperty("bookQuotation");
+
+    store.openFile(refA, "book.pdf", undefined, "project", quotation);
+    expect(active()).toMatchObject({ bookQuotation: quotation });
+    await reloadRightPanelStore();
+    expect(active()).not.toHaveProperty("bookQuotation");
+  });
+
   it("opens a hosted side chat's panel actions in its parent's panel until unhosted", () => {
     const store = useRightPanelStore.getState();
     const unhost = hostRightPanel(refB, refA);

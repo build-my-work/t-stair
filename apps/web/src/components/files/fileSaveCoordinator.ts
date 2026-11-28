@@ -6,7 +6,7 @@ export interface FileSaveCoordinatorOptions<A, E> {
   readonly persist: (contents: string) => Promise<AtomCommandResult<A, E>>;
   readonly onPendingChange: (pending: boolean) => void;
   /** Return false when another editor has newer unsaved contents. */
-  readonly onConfirmed: (contents: string) => boolean | void;
+  readonly onConfirmed: (contents: string, result: A) => boolean | void;
   /** Called for every write that does not succeed; the draft stays pending. */
   readonly onFailed?: (result: AtomCommandResult<A, E>) => void;
   /** Called when a write pass ends with nothing further scheduled. */
@@ -24,6 +24,7 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
   private flushing = false;
   /** Set when the editor flushes or closes during a write, so a failed write of the newest draft is retried once. */
   private retryFailedWrite = false;
+  private readonly flushWaiters: Array<(saved: boolean) => void> = [];
 
   constructor(private readonly options: FileSaveCoordinatorOptions<A, E>) {}
 
@@ -47,6 +48,22 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
     this.flushing = true;
     this.retryFailedWrite = this.saving;
     void this.persistLatest();
+  }
+
+  flushPending(): Promise<boolean> {
+    return new Promise((resolve) => {
+      this.flushWaiters.push(resolve);
+      this.flush();
+    });
+  }
+
+  discard(contents: string): boolean {
+    if (this.saving || this.unconfirmedContents !== contents) return false;
+    this.clearTimer();
+    this.confirmedRevision = this.latestRevision;
+    this.options.onPendingChange(false);
+    this.settle();
+    return true;
   }
 
   dispose(): void {
@@ -85,7 +102,7 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
     let confirmed = false;
     if (succeeded) {
       this.confirmedRevision = revision;
-      confirmed = this.options.onConfirmed(contents) !== false;
+      confirmed = this.options.onConfirmed(contents, result.value) !== false;
     } else {
       this.options.onFailed?.(result);
     }
@@ -115,6 +132,8 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
   private settle(): void {
     this.flushing = false;
     this.retryFailedWrite = false;
+    const saved = this.unconfirmedContents === null;
+    for (const waiter of this.flushWaiters.splice(0)) waiter(saved);
     this.options.onSettled?.();
   }
 }

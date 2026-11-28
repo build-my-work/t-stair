@@ -1,0 +1,57 @@
+diff --git a/dist/cjs/index.js b/dist/cjs/index.js
+index f5f8a830e7cde81e2b75783191ec20c8143228f8..db32f744929451b06f42cb05b26fe878fc456325 100644
+--- a/dist/cjs/index.js
++++ b/dist/cjs/index.js
+@@ -39,7 +39,7 @@ function setupTokenCacheIpcHandlers(storage) {
+ const CALLBACK_TIMEOUT_MS = 180 * 1e3;
+ const ATTEMPT_PARAM = "__clerk_oauth_attempt";
+ function buildRedirectUrl(options) {
+-	return `${options.renderer.scheme}://${options.renderer.host}/`;
++	return `${options.renderer.oauthScheme ?? options.renderer.scheme}://${options.renderer.host}/`;
+ }
+ function isMatchingCallbackUrl(url, redirectUrl) {
+ 	try {
+@@ -93,7 +93,7 @@ function setupOAuthTransportIpcHandlers(options) {
+ 		const callbackUrl = findMatchingCallbackUrl(argv, redirectUrl);
+ 		if (callbackUrl) handleCallbackUrl(callbackUrl);
+ 	};
+-	electron.app.setAsDefaultProtocolClient(options.renderer.scheme);
++	electron.app.setAsDefaultProtocolClient(options.renderer.oauthScheme ?? options.renderer.scheme);
+ 	electron.app.on("open-url", openUrlListener);
+ 	electron.app.on("second-instance", secondInstanceListener);
+ 	electron.ipcMain.handle(require_ipc.OAUTH_TRANSPORT_CHANNELS.getRedirectUrl, (event) => {
+diff --git a/dist/esm/index.js b/dist/esm/index.js
+index 92c2cee5d353a2679bff46b2e5b755dfd85bdb1b..e84406027381738d50f992df91e468c1171399c3 100644
+--- a/dist/esm/index.js
++++ b/dist/esm/index.js
+@@ -38,7 +38,7 @@ function setupTokenCacheIpcHandlers(storage) {
+ const CALLBACK_TIMEOUT_MS = 180 * 1e3;
+ const ATTEMPT_PARAM = "__clerk_oauth_attempt";
+ function buildRedirectUrl(options) {
+-	return `${options.renderer.scheme}://${options.renderer.host}/`;
++	return `${options.renderer.oauthScheme ?? options.renderer.scheme}://${options.renderer.host}/`;
+ }
+ function isMatchingCallbackUrl(url, redirectUrl) {
+ 	try {
+@@ -92,7 +92,7 @@ function setupOAuthTransportIpcHandlers(options) {
+ 		const callbackUrl = findMatchingCallbackUrl(argv, redirectUrl);
+ 		if (callbackUrl) handleCallbackUrl(callbackUrl);
+ 	};
+-	app.setAsDefaultProtocolClient(options.renderer.scheme);
++	app.setAsDefaultProtocolClient(options.renderer.oauthScheme ?? options.renderer.scheme);
+ 	app.on("open-url", openUrlListener);
+ 	app.on("second-instance", secondInstanceListener);
+ 	ipcMain.handle(OAUTH_TRANSPORT_CHANNELS.getRedirectUrl, (event) => {
+diff --git a/dist/types/shared/types.d.ts b/dist/types/shared/types.d.ts
+index ed127cc9e02808600b7f51dd71b278e223180534..6d456f5a0f5fd7550c1ced01c612c173e36d1ea1 100644
+--- a/dist/types/shared/types.d.ts
++++ b/dist/types/shared/types.d.ts
+@@ -59,6 +59,8 @@ export type RendererSchemeOptions = CustomScheme & {
+      * Custom scheme used for the renderer origin.
+      */
+     scheme: string;
++    /** The system URL scheme used for OAuth callbacks, if different from the renderer scheme. */
++    oauthScheme?: string;
+     /**
+      * Custom host used for the renderer origin.
+      */

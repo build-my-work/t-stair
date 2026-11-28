@@ -34,6 +34,7 @@ import {
   type ProviderOptionSelection,
   type ScopedThreadRef,
   type ServerProvider,
+  type StairQuoteRecord,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 
@@ -85,7 +86,14 @@ import {
   environmentContextRecord,
   terminalContextReference,
 } from "./lib/composerContextRecords";
-import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import {
+  threadContextRecord,
+  toKindScopedComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
+import {
+  copiedComposerAttachmentFile,
+  rememberCopiedComposerAttachments,
+} from "./lib/copiedComposerAttachments";
 import { formatTerminalContextReference, type TerminalContextDraft } from "./lib/terminalContext";
 import { createDeferredStorage } from "./lib/storage";
 
@@ -268,6 +276,37 @@ describe("composerDraftStore addImages", () => {
     expect(revokeSpy).toHaveBeenCalledWith("blob:second");
     expect(store.replaceImageFile(threadRef, "missing", edited)).toBe(false);
   });
+});
+
+it("persists a quotation with its draft and removes it when its chip is deleted", () => {
+  resetComposerDraftStore();
+  const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("quotation-thread"));
+  const record: StairQuoteRecord = {
+    version: 1,
+    kind: "stair-doc-quote",
+    contextId: toKindScopedComposerContextId("stair-doc-quote", "quotation"),
+    label: "A saved passage",
+    payload: {
+      ...threadRef,
+      projectId: ProjectId.make("quotation-project"),
+      text: "A saved passage from a page that may change.",
+      source: { kind: "web", title: "Reading material", url: "https://example.com/material" },
+    },
+  };
+  useComposerDraftStore
+    .getState()
+    .setQuoteContexts(threadRef, [record], { appendReference: false });
+  useComposerDraftStore.getState().setPrompt(threadRef, "The pasted chip arrives after this edit.");
+  expect(useComposerDraftStore.getState().getComposerDraft(threadRef)?.quoteContexts).toEqual([
+    record,
+  ]);
+  useComposerDraftStore.getState().setQuoteContexts(threadRef, [record]);
+  const persisted = partializeComposerDraftStoreState(useComposerDraftStore.getState());
+  const key = threadKeyFor(threadRef.threadId, threadRef.environmentId);
+  expect(persisted.draftsByThreadKey[key]?.prompt).toContain("A saved passage");
+  expect(persisted.draftsByThreadKey[key]?.quoteContexts).toEqual([record]);
+  useComposerDraftStore.getState().setPrompt(threadRef, "Continue without the excerpt.");
+  expect(useComposerDraftStore.getState().getComposerDraft(threadRef)?.quoteContexts).toEqual([]);
 });
 
 describe("composerDraftStore file attachments", () => {

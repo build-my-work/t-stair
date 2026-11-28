@@ -6,9 +6,12 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it, describe, expect } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -20,6 +23,7 @@ import * as WorkspacePaths from "./WorkspacePaths.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { vi } from "vite-plus/test";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFSP>();
@@ -410,6 +414,380 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
   });
 
   describe("writeFile", () => {
+    it.effect("saves a revision-checked Markdown file without replacing its inode", () =>
+      Effect.gen(function* () {
+        const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        const relativePath = "notes.md";
+        const file = path.join(cwd, relativePath);
+        yield* writeTextFile(cwd, relativePath, "Original note contents");
+        const { ino } = yield* Effect.promise(() => NodeFSP.stat(file, { bigint: true }));
+        const before = yield* workspace.readFile({ cwd, relativePath, includeRevision: true });
+        const contents = "# 短\n";
+        const written = yield* workspace.writeFile({
+          cwd,
+          relativePath,
+          contents,
+          expectedRevision: before.revision!,
+        });
+        expect((yield* Effect.promise(() => NodeFSP.stat(file, { bigint: true }))).ino).toBe(ino);
+        expect(
+          yield* workspace.readFile({ cwd, relativePath, includeRevision: true }),
+        ).toMatchObject({
+          contents,
+          revision: written.revision,
+        });
+      }),
+    );
+
+    it.effect("restores the original bytes after a partial Markdown write fails", () =>
+      Effect.gen(function* () {
+        const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        const relativePath = "notes.md";
+        const original = "\uFEFF# 读书笔记\r\n";
+        yield* writeTextFile(cwd, relativePath, original);
+        const before = yield* workspace.readFile({ cwd, relativePath, includeRevision: true });
+        const file = yield* fs.realPath(path.join(cwd, relativePath));
+        const native = yield* Effect.promise(() =>
+          vi.importActual<typeof NodeFSP>("node:fs/promises"),
+        );
+        const diskFull = new Error("Disk full during test write");
+        let partialWrite = false;
+        const open = vi.mocked(NodeFSP.open).mockImplementation(async (candidate, flags, mode) => {
+          const handle = await native.open(candidate, flags, mode);
+          if (candidate === file && typeof flags === "number") {
+            Object.defineProperty(handle, "writeFile", {
+              value: async () => {
+                const bytes = Buffer.from("partial");
+                await handle.write(bytes, 0, bytes.length, 0);
+                partialWrite = true;
+                throw diskFull;
+              },
+            });
+          }
+          return handle;
+        });
+        yield* Effect.addFinalizer(() => Effect.sync(() => open.mockImplementation(native.open)));
+
+        const failure = yield* workspace
+          .writeFile({
+            cwd,
+            relativePath,
+            contents: "# Updated note",
+            expectedRevision: before.revision!,
+          })
+          .pipe(Effect.flip);
+        expect(failure).toMatchObject({
+          _tag: "WorkspaceFileSystemOperationError",
+          cause: diskFull,
+        });
+        expect(partialWrite).toBe(true);
+        expect(Buffer.from(yield* fs.readFile(file))).toEqual(Buffer.from(original));
+      }),
+    );
+
+    it.effect("preserves Markdown hard links and rejects a stale save through either name", () =>
+      Effect.gen(function* () {
+        const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        yield* writeTextFile(cwd, "notes.md", "Original note contents");
+        yield* fileSystem.link(path.join(cwd, "notes.md"), path.join(cwd, "alias.md"));
+        const before = yield* workspace.readFile({
+          cwd,
+          relativePath: "notes.md",
+          includeRevision: true,
+        });
+        const edits = [
+          { relativePath: "notes.md", contents: "# First" },
+          { relativePath: "alias.md", contents: "# Second" },
+        ];
+        const outcomes = yield* Effect.forEach(
+          edits,
+          (edit) =>
+            workspace.writeFile({ cwd, ...edit, expectedRevision: before.revision! }).pipe(
+              Effect.match({
+                onSuccess: () => "saved",
+                onFailure: (error) => error._tag,
+              }),
+            ),
+          { concurrency: "unbounded" },
+        );
+        expect(outcomes.toSorted()).toEqual(["WorkspaceFileRevisionConflict", "saved"]);
+        const saved = edits[outcomes.indexOf("saved")]!.contents;
+        for (const { relativePath } of edits) {
+          expect((yield* workspace.readFile({ cwd, relativePath })).contents).toBe(saved);
+        }
+      }),
+    );
+
+    it.effect(
+      "keeps both names of a hard-linked Drawnix file intact when an atomic save is requested",
+      () =>
+        Effect.gen(function* () {
+          const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const path = yield* Path.Path;
+          const cwd = yield* makeTempDir;
+          yield* writeTextFile(cwd, "notes.drawnix", "Original");
+          yield* Effect.promise(() =>
+            NodeFSP.link(path.join(cwd, "notes.drawnix"), path.join(cwd, "alias.drawnix")),
+          );
+          const before = yield* workspace.readFile({
+            cwd,
+            relativePath: "notes.drawnix",
+            includeRevision: true,
+          });
+          const failure = yield* workspace
+            .writeFile({
+              cwd,
+              relativePath: "notes.drawnix",
+              contents: "New note",
+              expectedRevision: before.revision!,
+            })
+            .pipe(Effect.flip);
+          expect(failure).toMatchObject({
+            _tag: "WorkspaceFileSystemOperationError",
+            operation: "write-file",
+          });
+          expect((yield* workspace.readFile({ cwd, relativePath: "notes.drawnix" })).contents).toBe(
+            "Original",
+          );
+          expect((yield* workspace.readFile({ cwd, relativePath: "alias.drawnix" })).contents).toBe(
+            "Original",
+          );
+        }),
+    );
+
+    it.effect("keeps Drawnix files readable at the UTF-8 size limit", () =>
+      Effect.gen(function* () {
+        const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const cwd = yield* makeTempDir;
+        const relativePath = "board.drawnix";
+        const document = JSON.stringify({
+          type: "drawnix",
+          elements: [],
+          title: "书".repeat(349_000),
+        });
+        const contents = document.padEnd(
+          document.length + 1024 * 1024 - Buffer.byteLength(document),
+        );
+        const file = { cwd, relativePath };
+        const created = yield* workspace.writeFile({ ...file, contents, expectedRevision: null });
+        const saved = yield* workspace.readFile({ ...file, includeRevision: true });
+        expect(saved.truncated).toBe(false);
+        expect(saved.revision).toBe(created.revision);
+        const oversized = contents + "书";
+        for (const write of [
+          { relativePath: "oversized.drawnix", expectedRevision: null },
+          { relativePath, expectedRevision: saved.revision! },
+        ]) {
+          const error = yield* workspace
+            .writeFile({ cwd, contents: oversized, ...write })
+            .pipe(Effect.flip);
+          expect(error._tag).toBe("WorkspaceFileTooLargeError");
+        }
+        expect(yield* workspace.readFile({ ...file, includeRevision: true })).toEqual(saved);
+        expect(
+          (yield* workspace.readFile({
+            cwd,
+            relativePath: "oversized.drawnix",
+            allowMissing: true,
+          })).exists,
+        ).toBe(false);
+
+        const bom = "\uFEFF";
+        const bomFile = { cwd, relativePath: "with-bom.drawnix" };
+        const bomVersion = yield* workspace.writeFile({
+          ...bomFile,
+          contents: bom + contents.slice(0, -Buffer.byteLength(bom)),
+          expectedRevision: null,
+        });
+        const bomOverflow = yield* workspace
+          .writeFile({ ...bomFile, contents, expectedRevision: bomVersion.revision! })
+          .pipe(Effect.flip);
+        expect(bomOverflow._tag).toBe("WorkspaceFileTooLargeError");
+        expect((yield* workspace.readFile({ ...bomFile, includeRevision: true })).revision).toBe(
+          bomVersion.revision,
+        );
+      }),
+    );
+
+    it.effect("merges concurrent Drawnix edits and only notifies watchers of the saved board", () =>
+      Effect.gen(function* () {
+        const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const cwd = yield* makeTempDir;
+        const otherWorkspace = yield* makeTempDir;
+        const relativePath = "plan.drawnix";
+        const board = (first: string, second: string, zoom = 1) =>
+          JSON.stringify({
+            type: "drawnix",
+            version: 1,
+            source: "web",
+            viewport: { zoom },
+            elements: [
+              {
+                id: "root",
+                children: [
+                  { id: "first", note: first },
+                  { id: "second", note: second },
+                ],
+              },
+            ],
+          });
+        const base = board("original left", "original right");
+        yield* writeTextFile(cwd, relativePath, base);
+        yield* writeTextFile(otherWorkspace, relativePath, base);
+        const started = yield* Deferred.make<void>();
+        const notifications = yield* workspace.watchDrawnix({ cwd, relativePath }).pipe(
+          Stream.tap((revision) => (revision ? Effect.void : Deferred.succeed(started, undefined))),
+          Stream.take(3),
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        yield* Deferred.await(started);
+        const before = yield* workspace.readFile({ cwd, relativePath, includeRevision: true });
+        const update = {
+          cwd,
+          relativePath,
+          expectedRevision: before.revision!,
+          drawnixBaseContents: base,
+        };
+        yield* workspace.writeFile({
+          ...update,
+          cwd: otherWorkspace,
+          contents: board("elsewhere", "original right"),
+        });
+        const first = yield* workspace.writeFile({
+          ...update,
+          contents: board("left edit", "original right", 2),
+        });
+        const second = yield* workspace.writeFile({
+          ...update,
+          contents: board("original left", "right edit", 3),
+        });
+        expect(second.mergedContents).toBe(board("left edit", "right edit", 2));
+        expect(yield* Fiber.join(notifications)).toEqual(["", first.revision, second.revision]);
+        expect((yield* workspace.readFile({ cwd, relativePath })).contents).toBe(
+          second.mergedContents,
+        );
+
+        const conflict = yield* workspace
+          .writeFile({ ...update, contents: board("same field", "original right") })
+          .pipe(Effect.flip);
+        expect(conflict._tag).toBe("WorkspaceFileRevisionConflict");
+        expect((yield* workspace.readFile({ cwd, relativePath })).contents).toBe(
+          second.mergedContents,
+        );
+      }),
+    );
+
+    it.effect(
+      "protects an appended quotation from a stale editor and deduplicates a retried append",
+      () =>
+        Effect.gen(function* () {
+          const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const cwd = yield* makeTempDir;
+          const relativePath = "reading.md";
+          const destination = path.join(cwd, relativePath);
+          yield* fs.writeFileString(destination, "\uFEFF# Reading\r\n");
+          const before = yield* workspace.readFile({ cwd, relativePath, includeRevision: true });
+          expect(before.revision).toBeTypeOf("string");
+          const projectId = ProjectId.make("project-a");
+          const input = {
+            cwd,
+            relativePath,
+            projectId,
+            create: false,
+            requestId: "9784b852-4604-4614-801c-67541a905244",
+            quote: {
+              environmentId: EnvironmentId.make("env-a"),
+              projectId,
+              threadId: ThreadId.make("thread-a"),
+              text: "A quotation\r\n<script>",
+              source: { kind: "web" as const, url: "https://example.org/", title: "Article" },
+            },
+          };
+          yield* Effect.all([workspace.appendNote(input), workspace.appendNote(input)], {
+            concurrency: "unbounded",
+          });
+          const conflict = yield* workspace
+            .writeFile({
+              cwd,
+              relativePath,
+              contents: "Stale draft",
+              expectedRevision: before.revision!,
+            })
+            .pipe(Effect.flip);
+          expect(conflict._tag).toBe("WorkspaceFileRevisionConflict");
+          const saved = yield* fs.readFileString(destination);
+          const bytes = yield* fs.readFile(destination);
+          expect(Buffer.from(bytes.subarray(0, 3)).toString("hex")).toBe("efbbbf");
+          expect(saved).toContain("# Reading\r\n\r\n> A quotation\r\n> &lt;script&gt;");
+          expect(saved.match(/> A quotation/g)).toHaveLength(1);
+          expect(saved).toContain("[Article](<https://example.org/>)");
+        }),
+    );
+
+    it.effect("keeps an edit that arrives during the expected revision read", () =>
+      Effect.gen(function* () {
+        const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        const relativePath = "reading.md";
+        const file = path.join(cwd, relativePath);
+        yield* fs.writeFileString(file, "# Existing note\n");
+        const destination = yield* fs.realPath(file);
+        const before = yield* workspace.readFile({ cwd, relativePath, includeRevision: true });
+        const native = yield* Effect.promise(() =>
+          vi.importActual<typeof NodeFSP>("node:fs/promises"),
+        );
+        const externalEdit = "# Saved outside the application\n";
+        let changed = false;
+        const open = vi.mocked(NodeFSP.open).mockImplementation(async (candidate, flags, mode) => {
+          const handle = await native.open(candidate, flags, mode);
+          if (candidate === destination && typeof flags === "number") {
+            const read = handle.read.bind(handle);
+            Object.defineProperty(handle, "read", {
+              value: async (
+                buffer: Uint8Array,
+                offset: number,
+                length: number,
+                position: number,
+              ) => {
+                const result = await read(buffer, offset, length, position);
+                if (!changed && length > 3) {
+                  changed = true;
+                  await native.writeFile(destination, externalEdit);
+                }
+                return result;
+              },
+            });
+          }
+          return handle;
+        });
+        yield* Effect.addFinalizer(() => Effect.sync(() => open.mockImplementation(native.open)));
+        const status = yield* workspace
+          .writeFile({
+            cwd,
+            relativePath,
+            contents: "# Safe to reject\n",
+            expectedRevision: before.revision!,
+          })
+          .pipe(Effect.flip);
+        expect(changed).toBe(true);
+        expect(status._tag).toBe("WorkspaceFileRevisionConflict");
+        expect(yield* fs.readFileString(destination)).toBe(externalEdit);
+      }),
+    );
+
     it.effect("rejects writes outside a known workspace", () =>
       Effect.gen(function* () {
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;

@@ -207,3 +207,18 @@ it("offers to load a large remote PDF and reports an unavailable PDF separately"
     vi.unstubAllGlobals();
   }
 });
+
+it("retries a workspace PDF with a newly issued source", async () => {
+  const initial = URL.createObjectURL(testPdf());
+  const renewed = URL.createObjectURL(testPdf());
+  URL.revokeObjectURL(initial);
+  try {
+    await using screen = await render(
+      <PdfViewer src={initial} title="Workspace PDF" renewSource={async () => renewed} />,
+    );
+    await screen.getByRole("button", { name: "Try again" }).click();
+    await expect.element(screen.getByText("1 / 2 pages"), { timeout: 10_000 }).toBeVisible();
+  } finally {
+    URL.revokeObjectURL(renewed);
+  }
+});

@@ -1,3 +1,4 @@
+import type { StairQuoteRecord } from "@t3tools/contracts";
 import {
   capitalizeTerm,
   sourceControlClients,
@@ -45,6 +46,7 @@ import {
 import {
   type ComposerContextReference,
   producerIdFromComposerContextId,
+  referencedQuoteContexts,
 } from "./composerContextReferences";
 import type { ComposerFileAttachment, ComposerImageAttachment } from "~/composerDraftStore";
 import type { AttachmentUploadState } from "./attachmentUploadState";
@@ -628,6 +630,8 @@ export function buildMessageContext(input: {
   threadContexts?: ReadonlyArray<ThreadContextRecord>;
   environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
   replyTo?: ResponseContextRecord | null;
+  quoteContexts?: ReadonlyArray<StairQuoteRecord> | undefined;
+  messageText?: string;
   attachments?: ReadonlyArray<BoundComposerAttachment>;
 }): OrchestrationMessageContext | undefined {
   const screenshotAttachmentIds = new Set(
@@ -640,6 +644,7 @@ export function buildMessageContext(input: {
     ...input.reviewComments.map(reviewCommentContextRecord),
     ...(input.threadContexts ?? []),
     ...(input.environmentContexts ?? []),
+    ...referencedQuoteContexts(input.messageText ?? "", input.quoteContexts),
     ...(input.replyTo ? [input.replyTo] : []),
     ...input.previewAnnotations.map((annotation) =>
       previewAnnotationContextRecord(annotation, {
