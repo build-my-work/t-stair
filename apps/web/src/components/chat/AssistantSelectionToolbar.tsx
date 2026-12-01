@@ -30,6 +30,8 @@ import { projectNoteAppendAllowedAtom } from "~/state/projects";
 import { ensureLocalApi } from "~/localApi";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { randomUUID } from "~/lib/utils";
+import { cancelWorkspaceFocusRequest, requestSideChatComposerFocus } from "~/lib/workspaceFocus";
+import type { SideChatQuoteRequest } from "./useSideChat";
 
 export function AssistantSelectionToolbar({
   viewport,
@@ -40,7 +42,7 @@ export function AssistantSelectionToolbar({
   viewport: HTMLElement | null;
   threadRef: ScopedThreadRef;
   onCite: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean;
-  onAskInSideChat?: ((quote: StairQuote) => void) | null | undefined;
+  onAskInSideChat?: ((request: SideChatQuoteRequest) => void) | null | undefined;
 }) {
   const [selection, setSelection] = useState<{
     requestId: string;
@@ -238,9 +240,22 @@ export function AssistantSelectionToolbar({
     if (tooLong || !onAskInSideChat) return;
     const quote = createSelectionQuote(threadRef, quoteSource(), selection.citation.text);
     if (quote === null) return;
-    onAskInSideChat(quote);
-    window.getSelection()?.removeAllRanges();
-    dismiss();
+    const nativeSelection = window.getSelection();
+    const range = nativeSelection?.rangeCount === 1 ? nativeSelection.getRangeAt(0) : null;
+    onAskInSideChat({
+      quote,
+      onOpened: (targetThreadId) => {
+        if (nativeSelection?.rangeCount === 1 && nativeSelection.getRangeAt(0) === range) {
+          nativeSelection.removeAllRanges();
+          dismiss();
+        } else if (nativeSelection?.isCollapsed === false) {
+          // Opening the panel schedules focus, which would clear the newer selection.
+          cancelWorkspaceFocusRequest();
+          return;
+        }
+        requestSideChatComposerFocus(targetThreadId);
+      },
+    });
   };
   const showChatDestinations = onAskInSideChat === undefined;
   const openQuotationMenu = (event: MouseEvent<HTMLButtonElement>) => {

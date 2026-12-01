@@ -9,6 +9,7 @@ import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { MarkdownFindContext } from "./markdownFindContext";
 import { useChatCanvas } from "./ChatCanvasContext";
+import type { SideChatQuoteRequest } from "./useSideChat";
 import { WorkLogBlock } from "./WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
@@ -20,7 +21,6 @@ import {
   type OrchestrationV2TurnItem,
   type RunAttemptId,
   type ServerProviderSkill,
-  type StairQuote,
   type RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -246,7 +246,7 @@ interface MessagesTimelineProps {
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
   /** Null for a main chat that cannot start a side chat. Omit for other timelines. */
-  onAskInSideChat?: ((quote: StairQuote) => void) | null | undefined;
+  onAskInSideChat?: ((request: SideChatQuoteRequest) => void) | null | undefined;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */

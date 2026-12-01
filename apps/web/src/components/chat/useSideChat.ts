@@ -1,7 +1,13 @@
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
-import type { ModelSelection, RuntimeMode, ScopedThreadRef, StairQuote } from "@t3tools/contracts";
+import type {
+  ModelSelection,
+  RuntimeMode,
+  ScopedThreadRef,
+  StairQuote,
+  ThreadId,
+} from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
 import {
@@ -12,7 +18,6 @@ import {
 import { useRef } from "react";
 
 import { newMessageId, newThreadId } from "~/lib/utils";
-import { requestSideChatComposerFocus } from "~/lib/workspaceFocus";
 import { addQuoteToComposer } from "~/stair/selection";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -27,7 +32,12 @@ export type SideChatMessage = Pick<
   "text" | "attachments" | "context"
 > & { readonly titleSeed: string };
 
-type SideChatContent = { readonly message: SideChatMessage } | { readonly quote: StairQuote };
+export interface SideChatQuoteRequest {
+  readonly quote: StairQuote;
+  readonly onOpened: (threadId: ThreadId) => void;
+}
+
+type SideChatContent = { readonly message: SideChatMessage } | SideChatQuoteRequest;
 
 /**
  * Forks the parent's latest stable point and opens the tab, optionally with a
@@ -130,7 +140,7 @@ export function useSideChat(input: {
       }
     }
     useRightPanelStore.getState().openThread(threadRef, targetThreadId);
-    if (hasQuote) requestSideChatComposerFocus(targetThreadId);
+    if (hasQuote) content.onOpened(targetThreadId);
     return true;
   };
   const open = async (content?: SideChatContent) => {
