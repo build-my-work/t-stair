@@ -403,6 +403,7 @@ export function createWorkspaceFocusController(doc: Document) {
     },
     focus,
     request,
+    cancelRequest,
     dispose: () => {
       cancelRequest();
       unmarkKeyboardArea();
@@ -456,6 +457,10 @@ export function moveWorkspaceFocus(direction: 1 | -1, fromArea?: string): boolea
 export function requestWorkspaceFocus(target: WorkspaceFocusTarget) {
   focusRequestVersion++;
   controller?.request(target);
+}
+
+export function cancelWorkspaceFocusRequest() {
+  controller?.cancelRequest();
 }
 
 export function requestSideChatComposerFocus(threadId: ThreadId) {

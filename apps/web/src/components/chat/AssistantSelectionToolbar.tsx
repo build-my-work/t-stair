@@ -32,6 +32,8 @@ import { projectNoteAppendAllowedAtom } from "~/state/projects";
 import { ensureLocalApi } from "~/localApi";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { randomUUID } from "~/lib/utils";
+import { cancelWorkspaceFocusRequest, requestSideChatComposerFocus } from "~/lib/workspaceFocus";
+import type { SideChatQuoteRequest } from "./useSideChat";
 
 export function AssistantSelectionToolbar({
   viewport,
@@ -43,8 +45,8 @@ export function AssistantSelectionToolbar({
   viewport: HTMLElement | null;
   threadRef: ScopedThreadRef;
   onCite?: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean;
-  /** Starts a side chat whose unsent draft cites the selection; false keeps the selection. */
-  onAskInSideChat?: ((quote: StairQuote) => void) | null | undefined;
+  /** Starts a side chat with the selection in its unsent draft. */
+  onAskInSideChat?: ((request: SideChatQuoteRequest) => void) | null | undefined;
   /** Reads a reply aloud from the start of the selection. */
   readFromHere?: {
     readonly canRead: (messageId: MessageId) => boolean;
@@ -259,9 +261,22 @@ export function AssistantSelectionToolbar({
     if (tooLong || !onAskInSideChat) return;
     const quote = createSelectionQuote(threadRef, quoteSource(), selection.citation.text);
     if (quote === null) return;
-    onAskInSideChat(quote);
-    view.getSelection()?.removeAllRanges();
-    dismiss();
+    const nativeSelection = view.getSelection();
+    const range = nativeSelection?.rangeCount === 1 ? nativeSelection.getRangeAt(0) : null;
+    onAskInSideChat({
+      quote,
+      onOpened: (targetThreadId) => {
+        if (nativeSelection?.rangeCount === 1 && nativeSelection.getRangeAt(0) === range) {
+          nativeSelection.removeAllRanges();
+          dismiss();
+        } else if (nativeSelection?.isCollapsed === false) {
+          // Opening the panel schedules focus, which would clear the newer selection.
+          cancelWorkspaceFocusRequest();
+          return;
+        }
+        requestSideChatComposerFocus(targetThreadId);
+      },
+    });
   };
   const showChatDestinations = onAskInSideChat === undefined;
   const openQuotationMenu = (event: MouseEvent<HTMLButtonElement>) => {

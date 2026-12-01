@@ -7,6 +7,7 @@ import {
   type RuntimeMode,
   type ScopedThreadRef,
   type StairQuote,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
@@ -23,7 +24,6 @@ import {
 import { useRef } from "react";
 
 import { newMessageId, newThreadId, randomUUID } from "~/lib/utils";
-import { requestSideChatComposerFocus } from "~/lib/workspaceFocus";
 import { addQuoteToComposer } from "~/stair/selection";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -40,8 +40,13 @@ export type SideChatMessage = Pick<
   "text" | "attachments" | "context"
 > & { readonly titleSeed: string };
 
+export interface SideChatQuoteRequest {
+  readonly quote: StairQuote;
+  readonly onOpened: (threadId: ThreadId) => void;
+}
+
 /** What a new side chat starts with: a message it sends, or a prompt left unsent in its composer. */
-type SideChatStart = { readonly message?: SideChatMessage; readonly draft?: string; readonly quote?: StairQuote };
+type SideChatStart = { readonly message?: SideChatMessage; readonly draft?: string; readonly quoteRequest?: SideChatQuoteRequest };
 
 /**
  * Starts side chats from `threadRef`, or offers none when it is null. `open` forks the thread,
@@ -143,7 +148,7 @@ export function useSideChat(input: {
         return false;
       }
     }
-    const { quote } = content;
+    const { quoteRequest } = content;
     // Send before showing the tab: closing a tab whose side chat has no run deletes it.
     if (message) {
       const { titleSeed, ...turnMessage } = message;
@@ -168,7 +173,7 @@ export function useSideChat(input: {
         return false;
       }
     } else {
-      if (quote && !addQuoteToComposer(targetRef, quote)) {
+      if (quoteRequest && !addQuoteToComposer(targetRef, quoteRequest.quote)) {
         discard();
         return false;
       }
@@ -177,7 +182,7 @@ export function useSideChat(input: {
       if (draft !== undefined) drafts.setPrompt(targetRef, draft);
     }
     useRightPanelStore.getState().openThread(threadRef, targetThreadId);
-    if (quote) requestSideChatComposerFocus(targetThreadId);
+    quoteRequest?.onOpened(targetThreadId);
     return true;
   };
   const begin = async (content: SideChatStart) => {
@@ -191,7 +196,7 @@ export function useSideChat(input: {
   return {
     available: input.threadRef !== null,
     open: useStableCallback((message?: SideChatMessage) => begin(message ? { message } : {})),
-    openQuote: useStableCallback((quote: StairQuote) => begin({ quote })),
+    openQuote: useStableCallback((quoteRequest: SideChatQuoteRequest) => begin({ quoteRequest })),
     openDraft: useStableCallback((draft: string) => {
       if (!input.threadRef || pendingRef.current) return false;
       void begin({ draft });
