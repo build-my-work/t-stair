@@ -1051,6 +1051,40 @@ describe("PreviewManager", () => {
     ),
   );
 
+  effectIt.effect("hands a mind map link to the app instead of opening a Browser popup", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const preview = makeFaviconWebContents();
+        const setWindowOpenHandler = vi.fn<Electron.WebContents["setWindowOpenHandler"]>();
+        Object.assign(preview.webContents, { setWindowOpenHandler });
+        fromId.mockReturnValue(preview.webContents);
+
+        const links = yield* Queue.unbounded<{ tabId: string; url: string; background: boolean }>();
+        yield* manager.subscribeOpenLinks((event) => Queue.offer(links, event).pipe(Effect.asVoid));
+        yield* manager.createTab("tab_stair_mindmap");
+        yield* manager.registerWebview("tab_stair_mindmap", 42);
+
+        const url =
+          "https://app.t3.codes/stair/mindmap#repository=github.com%2Forg%2Fstudy&project=a&file=map.drawnix";
+        const openWindow = setWindowOpenHandler.mock.calls[0]![0];
+        expect(
+          openWindow({
+            url,
+            disposition: "foreground-tab",
+            frameName: "",
+            features: "",
+            referrer: { url: "", policy: "default" },
+          }),
+        ).toEqual({ action: "deny" });
+        expect(yield* Queue.take(links)).toEqual({
+          tabId: "tab_stair_mindmap",
+          url,
+          background: false,
+        });
+      }),
+    ),
+  );
+
   effectIt.effect("preserves postBody on in-place window-open navigations", () =>
     withManager((manager) =>
       Effect.gen(function* () {

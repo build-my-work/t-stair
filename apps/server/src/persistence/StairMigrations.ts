@@ -2,11 +2,13 @@ import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import ProjectNotionPage from "./Migrations/ProjectNotionPage.ts";
 import StairReaderState from "./Migrations/StairReaderState.ts";
 
 const table = "effect_sql_stair_migrations";
 const migrations = {
   "1_StairReaderState": StairReaderState,
+  "2_ProjectNotionPage": ProjectNotionPage,
 };
 const migrate = Migrator.make({});
 
@@ -27,7 +29,8 @@ export const releaseLegacyIds = Effect.fn("StairMigrations.releaseLegacyIds")(fu
   // Released T Stair builds used T3's ledger. Leave their schema and data in place.
   yield* sql`
     DELETE FROM effect_sql_migrations
-    WHERE migration_id = 120 AND name = 'StairReaderState'
+    WHERE (migration_id = 120 AND name = 'StairReaderState')
+       OR (migration_id = 121 AND name = 'ProjectNotionPage')
   `;
 });
 

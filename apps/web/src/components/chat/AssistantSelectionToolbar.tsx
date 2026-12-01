@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   MessageId,
@@ -8,7 +7,8 @@ import {
   type StairQuote,
   type StairQuoteAction,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useRouter } from "@tanstack/react-router";
+import { useGT, useMessages } from "gt-react";
 import { EllipsisIcon, MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
 import { type MouseEvent, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -28,7 +28,7 @@ import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { createSelectionQuote, requestSelection } from "~/stair/selection";
 import { readThreadShell } from "~/state/entities";
-import { projectNoteAppendAllowedAtom } from "~/state/projects";
+import { stairNoteMenu, useStairNoteOptions } from "~/stair/noteOptions";
 import { ensureLocalApi } from "~/localApi";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { randomUUID } from "~/lib/utils";
@@ -53,6 +53,7 @@ export function AssistantSelectionToolbar({
     readonly read: (messageId: MessageId, node: Node, offset: number) => void;
   };
 }) {
+  const router = useRouter();
   const [selection, setSelection] = useState<{
     requestId: string;
     citation: AssistantCitation;
@@ -69,7 +70,7 @@ export function AssistantSelectionToolbar({
   const gt = useGT();
   const view = useOwnerWindow();
   const portalContainer = usePortalContainer();
-  const canAppend = useAtomValue(projectNoteAppendAllowedAtom(threadRef.environmentId));
+  const [note, ...noteDestinations] = stairNoteMenu(useStairNoteOptions(threadRef), useMessages());
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint; its size follows the actions shown
   useLayoutEffect(() => {
@@ -249,6 +250,7 @@ export function AssistantSelectionToolbar({
   const keepQuotation = (action: StairQuoteAction) => {
     if (tooLong) return;
     requestSelection(
+      router,
       threadRef,
       quoteSource(),
       selection.citation.text,
@@ -289,9 +291,7 @@ export function AssistantSelectionToolbar({
         { id: "new-chat", label: gt`New Chat` },
       );
     }
-    if (canAppend) {
-      items.push({ id: "choose-note", label: gt`Choose note file…` });
-    }
+    items.push(...noteDestinations);
     void contextMenu
       .show(items, { x: bounds.left, y: bounds.bottom }, contextMenuSourceOf(event))
       .then((action) => {
@@ -347,7 +347,7 @@ export function AssistantSelectionToolbar({
           {gt`Read from here`}
         </Button>
       ) : null}
-      {canAppend ? (
+      {note ? (
         <Button
           type="button"
           size="sm"
@@ -355,10 +355,10 @@ export function AssistantSelectionToolbar({
           disabled={tooLong}
           onClick={() => keepQuotation("note")}
         >
-          {gt`Add Note`}
+          {note.label}
         </Button>
       ) : null}
-      {showChatDestinations || canAppend ? (
+      {showChatDestinations || note ? (
         <Button
           type="button"
           size="icon-sm"

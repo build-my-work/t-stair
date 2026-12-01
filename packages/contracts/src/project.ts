@@ -178,10 +178,65 @@ export const ReceivedProjectIcon = ForwardCompatibleUnion(projectIconMembers, "k
   ),
 );
 
+const notionHosts = new Set([
+  "notion.so",
+  "www.notion.so",
+  "notion.com",
+  "www.notion.com",
+  "app.notion.com",
+]);
+const notionPageIdSuffix = /(?:^|-)(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/iu;
+
+export function parseNotionProjectPageLink(value: string): {
+  readonly url: string;
+  readonly suggestedTitle: string | null;
+  readonly pageId: string;
+} | null {
+  const link = value.trim();
+  if (link.length > 2_048) return null;
+  const url = URL.parse(link);
+  if (
+    url === null ||
+    url.protocol !== "https:" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.port !== "" ||
+    (!notionHosts.has(url.hostname) && !url.hostname.endsWith(".notion.site")) ||
+    url.searchParams.has("p")
+  ) {
+    return null;
+  }
+  const pathname = url.pathname.replace(/\/$/u, "");
+  const segment = pathname.slice(pathname.lastIndexOf("/") + 1);
+  const pageId = notionPageIdSuffix.exec(segment);
+  if (pageId === null) return null;
+  try {
+    const suggestedTitle = decodeURIComponent(segment.slice(0, pageId.index))
+      .replace(/[-\s]+/gu, " ")
+      .trim()
+      .slice(0, 200);
+    return {
+      url: url.origin + pathname,
+      suggestedTitle: suggestedTitle || null,
+      pageId: pageId[0].replaceAll("-", "").toLowerCase(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export const NotionProjectPageUrl = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(2_048),
+  Schema.makeFilter(
+    (value) => parseNotionProjectPageLink(value) !== null || "Enter a full Notion page link.",
+  ),
+);
+
 export const Project = Schema.Struct({
   id: ProjectId,
   title: TrimmedNonEmptyString,
   workspaceRoot: TrimmedNonEmptyString,
+  notionPageUrl: Schema.optionalKey(NotionProjectPageUrl),
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
   faviconPath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   projectIcon: Schema.optional(Schema.NullOr(ReceivedProjectIcon)),
@@ -209,6 +264,7 @@ export type ProjectSnapshot = typeof ProjectSnapshot.Type;
 export const ProjectCreatePayload = Schema.Struct({
   title: TrimmedNonEmptyString,
   workspaceRoot: TrimmedNonEmptyString,
+  notionPageUrl: Schema.optionalKey(NotionProjectPageUrl),
   createWorkspaceRootIfMissing: Schema.optional(Schema.Boolean),
   defaultModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   scripts: Schema.optional(Schema.Array(ProjectScript)),
@@ -219,6 +275,7 @@ export type ProjectCreatePayload = typeof ProjectCreatePayload.Type;
 export const ProjectUpdatePayload = Schema.Struct({
   title: Schema.optional(TrimmedNonEmptyString),
   workspaceRoot: Schema.optional(TrimmedNonEmptyString),
+  notionPageUrl: Schema.optionalKey(Schema.NullOr(NotionProjectPageUrl)),
   defaultModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   autoPull: Schema.optional(Schema.Boolean),
   projectIcon: Schema.optional(Schema.NullOr(ProjectIconOverride)),
@@ -616,6 +673,7 @@ export type ProjectEnsureScratchResult = typeof ProjectEnsureScratchResult.Type;
 
 export const ProjectCreateNewInput = Schema.Struct({
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  notionPageUrl: Schema.optionalKey(NotionProjectPageUrl),
 });
 export type ProjectCreateNewInput = typeof ProjectCreateNewInput.Type;
 

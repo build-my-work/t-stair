@@ -756,6 +756,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             .createNamedProject({
               name: input.title,
               ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
+              ...(input.notionPageUrl === undefined ? {} : { notionPageUrl: input.notionPageUrl }),
             })
             .pipe(
               Effect.mapError(

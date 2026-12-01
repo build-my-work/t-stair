@@ -34,6 +34,7 @@ type SignIn =
  */
 export function useMcpSignInDialog(options: {
   readonly server: string;
+  readonly onSignedIn?: (() => void) | undefined;
   readonly start: () => Promise<McpSignInStep<string | null>>;
   readonly complete: (callbackUrl: string) => Promise<McpSignInStep<unknown>>;
 }) {
@@ -53,6 +54,7 @@ export function useMcpSignInDialog(options: {
   const done = () => {
     close();
     toastManager.add({ type: "success", title: gt`Signed in to ${{ server }}` });
+    options.onSignedIn?.();
   };
   const begin = async () => {
     const current = ++attempt.current;

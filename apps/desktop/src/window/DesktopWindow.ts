@@ -814,10 +814,30 @@ export const make = Effect.gen(function* () {
                   action: currentTabId === quote.tabId && isSamePage() ? action : "expired",
                 });
               };
+              const note = await runPromise(previewManager.getNoteTarget(quote.tabId));
+              menuTemplate.push({ label: m(msg("Add Chat")), click: () => void addQuote("chat") });
+              if (note) {
+                menuTemplate.push(
+                  {
+                    label: note.defaultTitle ?? m(msg("Add Note")),
+                    click: () => void addQuote("note"),
+                  },
+                  {
+                    label:
+                      note.kind === "notion"
+                        ? m(msg("Choose Notion page…"))
+                        : m(msg("Choose note file…")),
+                    click: () => void addQuote("choose-note"),
+                  },
+                );
+                if (note.kind === "notion") {
+                  menuTemplate.push({
+                    label: m(msg("New Notion page…")),
+                    click: () => void addQuote("new-note"),
+                  });
+                }
+              }
               menuTemplate.push(
-                { label: m(msg("Add Chat")), click: () => void addQuote("chat") },
-                { label: m(msg("Add Note")), click: () => void addQuote("note") },
-                { label: m(msg("Choose note file…")), click: () => void addQuote("choose-note") },
                 {
                   label: m(msg("Add to another chat…")),
                   click: () => void addQuote("choose-chat"),

@@ -16,6 +16,10 @@
       "types": "./src/markdownFileIcon.ts",
       "import": "./src/markdownFileIcon.ts"
     },
+    "./stairMindmapLink": {
+      "types": "./src/stairMindmapLink.ts",
+      "import": "./src/stairMindmapLink.ts"
+    },
     "./webTextFragments": {
       "types": "./src/webTextFragments.ts",
       "import": "./src/webTextFragments.ts"

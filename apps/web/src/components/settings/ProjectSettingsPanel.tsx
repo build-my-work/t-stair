@@ -2,7 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
 import { m as resolveMessage } from "../../i18n/messages";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, parseNotionProjectPageLink } from "@t3tools/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { mapAtomCommandResult, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -31,7 +31,7 @@ import {
   type SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { useThreadShells, waitForProjectRemoval } from "../../state/entities";
+import { useProject, useThreadShells, waitForProjectRemoval } from "../../state/entities";
 import { refreshProjectFaviconUrl } from "../../state/assets";
 import { projectEnvironment } from "../../state/projects";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -260,6 +260,61 @@ export function ProjectSettingsPanel({
   );
 }
 
+function ProjectNotionPageSetting({
+  pageUrl,
+  disabled,
+  onSave,
+}: {
+  pageUrl: string;
+  disabled: boolean;
+  onSave: (url: string | null) => Promise<unknown>;
+}) {
+  const gt = useGT();
+  const [value, setValue] = useState(pageUrl);
+  const [saving, setSaving] = useState(false);
+  const page = parseNotionProjectPageLink(value);
+  const invalid = value.trim() !== "" && page === null;
+
+  async function save() {
+    setSaving(true);
+    await onSave(page?.url ?? null);
+    setSaving(false);
+  }
+
+  return (
+    <SettingsRow
+      title={gt("Notion page")}
+      description={
+        invalid
+          ? gt("Enter a full Notion page link.")
+          : pageUrl === ""
+            ? undefined
+            : gt("Clear the link and save to unlink the page.")
+      }
+      control={
+        <div className="flex w-full items-center gap-2 sm:w-80">
+          <Input
+            size="sm"
+            aria-label={gt("Notion page URL")}
+            aria-invalid={invalid}
+            value={value}
+            disabled={disabled || saving}
+            onChange={(event) => setValue(event.target.value)}
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled || saving || invalid || (page?.url ?? "") === pageUrl}
+            onClick={() => void save()}
+          >
+            <T>Save</T>
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
 function ProjectDetail({
   group,
   allMembers,
@@ -285,6 +340,15 @@ function ProjectDetail({
     group.memberProjects.find(
       (member) => environmentById.get(member.environmentId)?.serverConfig != null,
     ) ?? group.memberProjects[0]!;
+  const singleMember = group.memberProjects.length === 1 ? group.memberProjects[0] : undefined;
+  const singleProject = useProject(
+    singleMember === undefined ||
+      singleMember.isScratch ||
+      environmentById.get(singleMember.environmentId)?.serverConfig?.environment.capabilities
+        .notionProjects !== true
+      ? null
+      : scopeProjectRef(singleMember.environmentId, singleMember.id),
+  );
   const threads = useThreadShells();
   const deleteProject = useOrchestrationCommand(projectEnvironment.delete, {
     reportFailure: false,
@@ -599,6 +663,16 @@ function ProjectDetail({
               />
             }
           />
+          {singleProject === null ? null : (
+            <ProjectNotionPageSetting
+              key={singleProject.notionPageUrl ?? ""}
+              pageUrl={singleProject.notionPageUrl ?? ""}
+              disabled={!canEditGroup}
+              onSave={(notionPageUrl) =>
+                updateAllMembers({ notionPageUrl }, gt("Could not save the Notion page"))
+              }
+            />
+          )}
           <SettingsRow
             title={gt`Project icon`}
             description={

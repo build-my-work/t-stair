@@ -38,6 +38,8 @@ import {
 } from "../../lib/workspaceFocus";
 import { setActivePreviewTab } from "../../previewStateStore";
 import { isBrowserSettingsReadError } from "../../browser/openFileInPreview";
+import { openProjectNotionPage } from "../../browser/openProjectNotionPage";
+import { copyMindmapLink } from "../../stair/mindmapLink";
 import { addBrowserSurface } from "../preview/addBrowserSurface";
 import { focusActivePanelTerminal, focusTerminal } from "../../lib/terminalFocus";
 import { subscribePreviewAction } from "../preview/previewActionBus";
@@ -160,6 +162,11 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   };
   const duplicateBrowserSurfaceStable = useStableCallback(duplicateBrowserSurface);
   const createBrowserSurfaceStable = useStableCallback(createBrowserSurface);
+  const notionPageUrl = activeProject?.notionPageUrl;
+  const openProjectNotionPageStable = useStableCallback(() => {
+    if (activeThreadRef === null || notionPageUrl === undefined) return;
+    void openProjectNotionPage({ threadRef: activeThreadRef, url: notionPageUrl, openPreview });
+  });
   const addDiffSurface = () => {
     if (!activeThreadRef || !diffAvailable) return;
     useDiffPanelStore.getState().selectGitScope(activeThreadRef, "branch");
@@ -336,6 +343,9 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     });
   };
   const copyRightPanelFilePathStable = useStableCallback(copyRightPanelFilePath);
+  const copyRightPanelMindmapLinkStable = useStableCallback((relativePath: string) => {
+    if (activeProject) void copyMindmapLink(activeProject, relativePath);
+  });
   const addPullRequestSurface = () => {
     if (!supportsPullRequests || activeThreadRef === null || pullRequestPanelTarget === null)
       return;
@@ -381,6 +391,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     addSubagentsSurfaceStable,
     closePreviewPanelStable,
     copyRightPanelFilePathStable,
+    copyRightPanelMindmapLinkStable,
     createBrowserSurface,
     createBrowserSurfaceStable,
     duplicateBrowserSurfaceStable,
@@ -390,6 +401,10 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     onToggleDiffStable,
     openChangesFromThreadPanelStable,
     openFileSurfaceStable,
+    openProjectNotionPage:
+      activeThreadRef !== null && notionPageUrl !== undefined
+        ? openProjectNotionPageStable
+        : undefined,
     toggleRightPanelMaximizedStable,
     toggleRightPanelStable,
     toggleThreadPanelStable,

@@ -100,6 +100,7 @@ import type {
   RuntimeMode,
 } from "@t3tools/contracts";
 import * as CodexClient from "effect-codex-app-server/client";
+import { listCodexNotionMcp } from "../../provider/CodexNotionMcp.ts";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
 import * as Cause from "effect/Cause";
@@ -8813,6 +8814,24 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             ),
           );
         const mcpApps: ProviderAdapter.ProviderAdapterV2McpApps = {
+          listNotionServers: Effect.fn("CodexAdapterV2.listNotionServers")(
+            function* ({ providerThread, server }) {
+              const threadId = yield* getNativeThreadId(providerThread);
+              return yield* withLoadedThread(
+                providerThread,
+                threadId,
+                ensureInitialized.pipe(
+                  Effect.andThen(
+                    listCodexNotionMcp(client, {
+                      threadId,
+                      ...(server === undefined ? {} : { serverName: server }),
+                    }),
+                  ),
+                ),
+              );
+            },
+            Effect.mapError(mcpAppsError("Failed to list Codex Notion MCP connections.")),
+          ),
           listTools: Effect.fn("CodexAdapterV2.listTools")(
             function* (toolsInput) {
               const threadId = yield* getNativeThreadId(toolsInput.providerThread);

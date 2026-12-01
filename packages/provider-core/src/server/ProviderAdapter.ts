@@ -25,6 +25,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderMcpSignInError,
+  type ProviderNotionMcpServer,
   PositiveInt,
   ProviderUserInputAnswers,
   ProviderSessionId,
@@ -733,6 +734,10 @@ export interface ProviderAdapterV2McpCallToolResult {
 }
 
 export interface ProviderAdapterV2McpApps {
+  readonly listNotionServers?: (input: {
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly server?: string;
+  }) => Effect.Effect<ReadonlyArray<ProviderNotionMcpServer>, ProviderAdapterV2Error>;
   readonly listTools: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly server: string;

@@ -536,6 +536,7 @@ function makeLocalCommandHarness(input: {
   readonly worktreePath?: string;
   readonly worktreesDir?: string;
   readonly workspaceRoot?: string;
+  readonly notionPageUrl?: string;
   readonly gitWorkflow?: GitWorkflow.GitWorkflowService["Service"];
   readonly fileSystem?: FileSystem.FileSystem;
   readonly runSetup?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"]["runForThread"];
@@ -1382,6 +1383,7 @@ function makeLocalCommandHarness(input: {
           childThreadId,
           providerThreadId,
         })),
+      ...(input.notionPageUrl === undefined ? {} : { projectNotionPageUrl: input.notionPageUrl }),
       hasConversation: projection.messages.some(
         (m) =>
           m.role === "user" &&
@@ -2374,6 +2376,23 @@ effectIt.effect.each([
       );
       expect(harness.projection().providerThreads[0]?.handoffIds).toEqual(handoffIds);
     }),
+);
+
+effectIt.effect("sends the linked Notion page as context for the project turn", () =>
+  Effect.gen(function* () {
+    const url = "https://www.notion.so/Reading-0123456789abcdef0123456789abcdef";
+    const text = "Append this summary to the project Notion page.";
+    const harness = makeLocalCommandHarness({
+      text,
+      notionPageUrl: url + "?pvs=4",
+      previousTurn: { runStatus: "completed", turnStatus: "completed" },
+    });
+    yield* harness.start;
+    expect(harness.startRootRun.mock.calls[0]?.[0].message.text).toBe(
+      `${text}\n\n<project_notion_page>${url}</project_notion_page>`,
+    );
+    expect(harness.projection().messages[0]?.text).toBe(text);
+  }),
 );
 
 effectIt.effect.each([

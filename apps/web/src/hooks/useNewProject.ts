@@ -74,13 +74,17 @@ export function useNewProject() {
     input: {
       readonly environmentId: EnvironmentId;
       readonly name: string;
+      readonly notionPageUrl?: string;
       readonly publishTo: NewProjectPublishTarget | null;
     },
     openProject: (projectRef: ScopedProjectRef, project: EnvironmentProject) => Promise<void>,
   ): Promise<boolean> => {
     const result = await createNew({
       environmentId: input.environmentId,
-      input: { name: input.name },
+      input: {
+        name: input.name,
+        ...(input.notionPageUrl === undefined ? {} : { notionPageUrl: input.notionPageUrl }),
+      },
     });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {

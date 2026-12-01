@@ -21,6 +21,7 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 
 export type ProjectGroupUpdate = Partial<{
   title: string;
+  notionPageUrl: string | null;
   faviconPath: string | null;
   projectIcon: ProjectIconOverride | null;
   pinned: boolean;

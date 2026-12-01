@@ -71,6 +71,7 @@ import { UsageAccessReads } from "../usage/UsageAccessReads";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { AcpSessionManagementSection } from "./AcpSessionManagementSection";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
+import { NotionMcpSettings } from "./NotionMcpSettings";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import {
   type CustomModelSave,
@@ -1520,6 +1521,17 @@ export function ProviderInstanceCard({
         >
           {runtimeFields}
         </SettingsSection>
+      ) : null}
+
+      {environmentId !== undefined &&
+      instance.driver === "codex" &&
+      projectOverride === undefined ? (
+        <NotionMcpSettings
+          key={`${environmentId}:${instanceId}`}
+          environmentId={environmentId}
+          instanceId={instanceId}
+          enabled={enabled}
+        />
       ) : null}
 
       <SettingsSection

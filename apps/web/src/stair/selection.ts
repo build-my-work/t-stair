@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationOperateScope,
+  ProjectNotionNoteError,
   STAIR_QUOTE_MAX_CHARS,
   StairQuote,
   type StairQuoteAction,
@@ -10,34 +11,54 @@ import {
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { AnyRouter } from "@tanstack/react-router";
+import { isAtomCommandInterrupted, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
+import { RpcClientError } from "effect/rpc/RpcClientError";
 import { msg } from "gt-react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
-import { toastManager } from "~/components/ui/toast";
+import { openProjectNotionPage } from "~/browser/openProjectNotionPage";
+import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { getProjectFileQueryAtom } from "~/components/files/projectFilesQueryState";
 import { flushPendingFileSave } from "~/components/files/fileSaveSessions";
-import { m } from "~/i18n/messages";
+import { m, type MessageResolver } from "~/i18n/messages";
 import { referencedQuoteContexts } from "~/lib/composerContextReferences";
 import { randomUUID } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useRightPanelStore } from "~/rightPanelStore";
+import { rightPanelHostRef, useRightPanelStore } from "~/rightPanelStore";
 import { readProject, readThreadShell } from "~/state/entities";
 import { projectEnvironment, projectNoteAppendAllowedAtom } from "~/state/projects";
+import { previewEnvironment } from "~/state/preview";
 import { readEnvironmentScope } from "~/state/session";
+import {
+  buildThreadRouteParams,
+  isThreadRoutePathname,
+  resolveThreadRouteTarget,
+} from "~/threadRoutes";
+import { readStairNoteOptions } from "./noteOptions";
 
 export type QuoteAction = StairQuoteAction;
 
-interface SelectionRequest {
+export interface SelectionRequest {
   readonly id: string;
   readonly thread: ScopedThreadRef;
   readonly quote: StairQuote;
   readonly action: Exclude<QuoteAction, "chat">;
+  readonly notion?: {
+    readonly rootPageId: string;
+    readonly openPage: (url: string) => Promise<void>;
+  };
+}
+
+type NoteSaveIssue = string | { readonly checkNotionPageUrl: string };
+
+export function isNoteAction(action: QuoteAction): boolean {
+  return action === "note" || action === "choose-note" || action === "new-note";
 }
 
 export const useStairSelection = create<{ request: SelectionRequest | null }>()(() => ({
@@ -48,6 +69,9 @@ const useNotePreferences = create<{ targets: Record<string, string> }>()(
   persist(() => ({ targets: {} }), { name: "t3.stair.note-targets" }),
 );
 const isQuote = Schema.is(StairQuote);
+const isNotionError = Schema.is(ProjectNotionNoteError);
+const isRpcClientError = Schema.is(RpcClientError);
+const notionWriteUnconfirmed = msg("Notion save not confirmed");
 
 export function readSelectionProject(thread: ScopedThreadRef) {
   const projectId =
@@ -67,19 +91,136 @@ export function preferredNote(request: SelectionRequest): string {
   return targets[threadKey] ?? targets[projectKey] ?? "";
 }
 
-export function offerNoteRetry(request: SelectionRequest, error?: string): void {
-  const toastId = toastManager.add({
-    type: error === undefined ? "info" : "error",
-    title: error ?? m(msg("Selection kept for your note")),
-    actionProps: {
-      children: m(msg("Choose note file…")),
-      onClick: () => {
-        if (useStairSelection.getState().request !== null) return;
-        toastManager.close(toastId);
-        useStairSelection.setState({ request });
+function createOpenNotionNote(router: AnyRouter, source: ScopedThreadRef) {
+  // A side chat's panel host mapping disappears when the user leaves its pane.
+  const panelRef = rightPanelHostRef(source);
+  return (url: string) => {
+    const drafts = useComposerDraftStore.getState();
+    const draftId = drafts.getDraftIdByRef(panelRef);
+    const promoted = draftId ? drafts.getDraftSession(draftId)?.promotedTo : null;
+    const threadRef = promoted ?? panelRef;
+    const hrefAtClick = router.state.location.href;
+    return openProjectNotionPage({
+      threadRef,
+      url,
+      openPreview: (input) =>
+        runAtomCommand(appAtomRegistry, previewEnvironment.open, input, { reportFailure: false }),
+      onOpened: async () => {
+        if (router.state.location.href !== hrefAtClick) return;
+        if (draftId && !promoted) {
+          const current = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
+          if (current?.kind !== "draft" || current.draftId !== draftId) {
+            await router.navigate({ to: "/draft/$draftId", params: { draftId } });
+          }
+        } else if (!isThreadRoutePathname(router.state.location.pathname, threadRef)) {
+          await router.navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(threadRef),
+          });
+        }
       },
+    });
+  };
+}
+
+export function offerNoteRetry(request: SelectionRequest, issue?: NoteSaveIssue): void {
+  const reopenSelection = () => {
+    if (useStairSelection.getState().request !== null) return;
+    toastManager.close(toastId);
+    useStairSelection.setState({ request });
+  };
+  const toastId = toastManager.add(
+    typeof issue === "object"
+      ? stackedThreadToast({
+          type: "warning",
+          title: m(notionWriteUnconfirmed),
+          timeout: 0,
+          description: m(msg("Your selection is kept. Check the Notion page before trying again.")),
+          actionProps: {
+            children: m(msg("Open Notion page")),
+            onClick: () => void request.notion?.openPage(issue.checkNotionPageUrl),
+          },
+          data: {
+            secondaryActionProps: {
+              children: m(msg("Choose page to retry…")),
+              onClick: reopenSelection,
+            },
+          },
+        })
+      : {
+          type: issue === undefined ? "info" : "error",
+          title: issue ?? m(msg("Selection kept for your note")),
+          actionProps: {
+            children: request.notion ? m(msg("Choose Notion page…")) : m(msg("Choose note file…")),
+            onClick: reopenSelection,
+          },
+        },
+  );
+}
+
+export function notionNoteError(error: unknown, resolve: MessageResolver = m): string {
+  if (isNotionError(error)) {
+    switch (error.reason) {
+      case "connection":
+        return resolve(msg("Connect Notion in your Codex provider settings."));
+      case "outside-project":
+        return resolve(msg("This Notion page is outside the project or can no longer be opened."));
+      case "unavailable":
+        return resolve(msg("The project's Notion page is unavailable."));
+      case "write-unconfirmed":
+        return resolve(notionWriteUnconfirmed);
+    }
+  }
+  return resolve(msg("The selection could not be saved."));
+}
+
+export async function saveSelectionNotionNote(
+  request: SelectionRequest,
+  target: {
+    readonly rootPageId: string;
+    readonly path: ReadonlyArray<string>;
+    readonly newTitle?: string;
+    readonly makeDefault: boolean;
+  },
+): Promise<NoteSaveIssue | null> {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    projectEnvironment.saveNotionNote,
+    {
+      environmentId: request.quote.environmentId,
+      input: { projectId: request.quote.projectId, quote: request.quote, ...target },
+    },
+    { reportFailure: false },
+  );
+  if (result._tag !== "Success") {
+    const error = Option.getOrUndefined(Cause.findErrorOption(result.cause));
+    if (
+      isAtomCommandInterrupted(result) ||
+      (isNotionError(error) && error.reason === "write-unconfirmed") ||
+      isRpcClientError(error)
+    ) {
+      const pageId = target.path.at(-1) ?? target.rootPageId;
+      return { checkNotionPageUrl: `https://www.notion.so/${pageId}` };
+    }
+    return notionNoteError(error);
+  }
+  const { page, defaultSaved } = result.value;
+  toastManager.add({
+    type: "success",
+    title: m(msg("Selection saved to note")),
+    description: page.title,
+    actionProps: {
+      children: m(msg("Open note")),
+      onClick: () => void request.notion?.openPage(page.url),
     },
   });
+  if (target.makeDefault && !defaultSaved) {
+    toastManager.add({
+      type: "error",
+      title: m(msg("The project's default note could not be saved.")),
+    });
+  }
+  return null;
 }
 
 export function addQuoteToComposer(thread: ScopedThreadRef, quote: StairQuote): boolean {
@@ -202,6 +343,7 @@ export function createSelectionQuote(
 }
 
 export function requestSelection(
+  router: AnyRouter,
   thread: ScopedThreadRef,
   source: StairQuote["source"],
   text: string,
@@ -216,10 +358,9 @@ export function requestSelection(
     }
     return;
   }
-  if (
-    (action === "note" || action === "choose-note") &&
-    !appAtomRegistry.get(projectNoteAppendAllowedAtom(thread.environmentId))
-  ) {
+  const isNote = isNoteAction(action);
+  const options = isNote ? readStairNoteOptions(readSelectionProject(thread)) : null;
+  if (isNote && !options) {
     toastManager.add({
       type: "error",
       title: m(msg("The selection could not be saved.")),
@@ -227,19 +368,45 @@ export function requestSelection(
     });
     return;
   }
-  const request = { id: requestId, thread, quote, action };
-  const path = preferredNote(request);
-  if (action === "note" && path) {
-    void appendSelectionNote(request, path, false).then((error) => {
-      if (error === null) return;
-      if (useStairSelection.getState().request !== null) {
-        offerNoteRetry(request, error);
-        return;
-      }
-      toastManager.add({ type: "error", title: error });
-      useStairSelection.setState({ request });
-    });
+  const request = {
+    id: requestId,
+    thread,
+    quote,
+    action,
+    ...(options?.kind === "notion"
+      ? {
+          notion: {
+            rootPageId: options.rootPageId,
+            openPage: createOpenNotionNote(router, thread),
+          },
+        }
+      : {}),
+  };
+  let pendingWrite: Promise<NoteSaveIssue | null> | undefined;
+  if (action === "note") {
+    if (options?.kind === "file") {
+      const path = preferredNote(request);
+      if (path) pendingWrite = appendSelectionNote(request, path, false);
+    } else if (options?.defaultNote) {
+      const { rootPageId, path } = options.defaultNote;
+      pendingWrite = saveSelectionNotionNote(request, {
+        rootPageId,
+        path,
+        makeDefault: false,
+      });
+    }
+  }
+  if (!pendingWrite) {
+    useStairSelection.setState({ request });
     return;
   }
-  useStairSelection.setState({ request });
+  void pendingWrite.then((issue) => {
+    if (issue === null) return;
+    if (typeof issue !== "string" || useStairSelection.getState().request !== null) {
+      offerNoteRetry(request, issue);
+      return;
+    }
+    toastManager.add({ type: "error", title: issue });
+    useStairSelection.setState({ request });
+  });
 }

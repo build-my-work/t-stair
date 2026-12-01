@@ -16,6 +16,7 @@ import {
   mcpClientScopes,
 } from "./auth.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
+import { ProjectSaveNotionNoteInput } from "./notionNotes.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { ProjectWriteFileInput } from "./project.ts";
 import { WS_METHODS } from "./rpc.ts";
@@ -29,6 +30,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.mcpGatewaySignInComplete]: AuthProvidersManageScope,
   [WS_METHODS.mcpGatewaySignOut]: AuthProvidersManageScope,
   [WS_METHODS.providerMcpSignInComplete]: AuthProvidersManageScope,
+  [WS_METHODS.providerNotionMcpList]: AuthProvidersManageScope,
+  [WS_METHODS.providerNotionMcpCheckPage]: AuthProvidersManageScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,
@@ -64,6 +67,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadsMoveWorkspace]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsAppendNote]: AuthFilesystemWriteScope,
+  [WS_METHODS.projectsNotionChildren]: AuthProvidersManageScope,
+  [WS_METHODS.projectsSaveNotionNote]: AuthProvidersManageScope,
   [WS_METHODS.projectsCreateMindmap]: AuthFilesystemWriteScope,
   [WS_METHODS.projectsWriteFile]: AuthFilesystemWriteScope,
   [WS_METHODS.projectsUpdateBook]: AuthFilesystemWriteScope,
@@ -127,6 +132,7 @@ const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThread
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
 const decodeFileWrite = Schema.decodeUnknownSync(ProjectWriteFileInput);
+const decodeNotionNoteSave = Schema.decodeUnknownSync(ProjectSaveNotionNoteInput);
 
 export function clientRpcRequiredScopes(
   method: string,
@@ -164,6 +170,13 @@ export function clientRpcRequiredScopes(
     decodeFileWrite(input).drawnixBaseContents !== undefined
   ) {
     return [AuthFilesystemWriteScope, AuthFilesystemReadScope];
+  }
+  if (
+    method === WS_METHODS.projectsSaveNotionNote &&
+    input !== undefined &&
+    decodeNotionNoteSave(input).makeDefault
+  ) {
+    return [AuthProvidersManageScope, AuthSettingsWriteScope];
   }
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]

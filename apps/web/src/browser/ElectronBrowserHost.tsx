@@ -12,6 +12,8 @@ import {
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { isStairMindmapUrl } from "@t3tools/shared/stairMindmapLink";
+import type { AnyRouter } from "@tanstack/react-router";
 import { type ComponentProps, useState } from "react";
 import { msg } from "gt-react";
 
@@ -32,6 +34,7 @@ import { previewEnvironment } from "~/state/preview";
 import { readPreviewTunnelUrl } from "~/state/previewTunnel";
 import { useEnvironmentScope } from "~/state/session";
 import { readSelectionProject, requestSelection } from "~/stair/selection";
+import { createOpenMindmapLink } from "~/stair/mindmapLink";
 
 import { readPreviewAnnotationTheme } from "./annotationTheme";
 import { useBrowserDefaults } from "./browserDefaults";
@@ -104,12 +107,21 @@ function startAnnotationThemeSync(preview: DesktopPreviewBridge): () => void {
   };
 }
 
-function openLinkInPreview({ tabId, url, background }: DesktopPreviewOpenLinkEvent): void {
+function openLinkInPreview(
+  { tabId, url, background }: DesktopPreviewOpenLinkEvent,
+  openMindmap: ReturnType<typeof createOpenMindmapLink>,
+): void {
   const source = hostedBrowserSessions(
     readActivePreviewSessions(),
     appAtomRegistry.get(primaryEnvironmentIdAtom),
   ).find((session) => session.runtimeTabId === tabId);
   if (!source) return;
+  if (isStairMindmapUrl(url)) {
+    if (useBrowserSurfaceStore.getState().byTabId[tabId]?.visible || source.pictureInPicture) {
+      void openMindmap(source.threadRef, url);
+    }
+    return;
+  }
   void openUrlInPreview({
     threadRef: source.threadRef,
     url,
@@ -120,9 +132,10 @@ function openLinkInPreview({ tabId, url, background }: DesktopPreviewOpenLinkEve
 }
 
 /** App-lifetime listeners for the desktop preview bridge: annotation theme, agent pointer, links. */
-export function startElectronBrowserHost(): () => void {
+export function startElectronBrowserHost(router: AnyRouter): () => void {
   const preview = window.desktopBridge?.preview;
   if (!preview) return () => {};
+  const openMindmap = createOpenMindmapLink(router);
   let captured: {
     event: DesktopBrowserQuote;
     projectId: ProjectId;
@@ -133,7 +146,7 @@ export function startElectronBrowserHost(): () => void {
     preview.onPointerEvent((event) => {
       useBrowserPointerStore.getState().apply(event);
     }),
-    preview.onOpenLink(openLinkInPreview),
+    preview.onOpenLink((event) => openLinkInPreview(event, openMindmap)),
     preview.onBrowserQuote?.((event) => {
       if (!isDesktopBrowserQuote(event)) return;
       const source = hostedBrowserSessions(
@@ -169,6 +182,7 @@ export function startElectronBrowserHost(): () => void {
         return;
       }
       requestSelection(
+        router,
         original.threadRef,
         original.event.source,
         original.event.text,

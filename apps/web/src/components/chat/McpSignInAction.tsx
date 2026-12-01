@@ -29,18 +29,20 @@ export function McpSignInAction({
   providerThreadId,
   server,
   noticeAt,
+  onSignedIn,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly providerThreadId: ProviderThreadId;
   readonly server: string;
   /** When the environment raised the notice, in epoch milliseconds. */
-  readonly noticeAt: number;
+  readonly noticeAt?: number;
+  readonly onSignedIn?: () => void;
 }) {
   const gt = useGT();
   const allowed = useAtomValue(threadEnvironment.mcpSignInStart.permissionAtom(environmentId));
   const signedIn = useAtomValue(
-    threadEnvironment.mcpSignedInAtom(environmentId, { threadId, server, noticeAt }),
+    threadEnvironment.mcpSignedInAtom(environmentId, { threadId, server, noticeAt: noticeAt ?? 0 }),
   );
   const canDismiss = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const dismissedServers = useAtomValue(
@@ -52,6 +54,7 @@ export function McpSignInAction({
   const input = { threadId, providerThreadId, server };
   const { begin, dialog } = useMcpSignInDialog({
     server,
+    onSignedIn,
     start: async () => {
       const result = await start({ environmentId, input });
       return result._tag === "Failure"
@@ -69,7 +72,7 @@ export function McpSignInAction({
 
   return (
     <>
-      {signedIn ? (
+      {noticeAt !== undefined && signedIn ? (
         <span className="shrink-0 text-sm text-success-foreground">
           <T>Signed in</T>
         </span>

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useRouter } from "@tanstack/react-router";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   STAIR_HIGHLIGHT_TEXT_LIMIT,
@@ -35,6 +36,7 @@ import { projectEnvironment } from "~/state/projects";
 import { randomUUID } from "~/lib/utils";
 import { requestSelection } from "./selection";
 import { QuoteActions } from "./QuoteActions";
+import type { QuoteAction } from "./selection";
 import type { ReadingSelection } from "./readingRange";
 
 const EMPTY_READING_STATE: StairReaderState = { progress: null, highlights: [] };
@@ -208,18 +210,19 @@ export function BookReadingActions(props: {
   readonly selection: BookSelection | null;
   readonly onReveal: (entry: StairHighlight) => void;
 }) {
+  const router = useRouter();
   const reading = useBookReading();
   const gt = useGT();
   const [showList, setShowList] = useState(false);
   if (!reading) return null;
   const { book, state } = reading;
   const selection = props.selection;
-  const selectedTextAction = (
-    action: "chat" | "note" | "new-chat" | "choose-chat" | "choose-note",
-  ) => {
+  const thread = { environmentId: book.environmentId, threadId: book.threadId };
+  const selectedTextAction = (action: QuoteAction) => {
     if (!selection) return;
     requestSelection(
-      { environmentId: book.environmentId, threadId: book.threadId },
+      router,
+      thread,
       {
         kind: "file",
         root: book.root,
@@ -239,7 +242,7 @@ export function BookReadingActions(props: {
       <div className="flex flex-wrap items-center gap-1">
         {selection ? (
           <>
-            <QuoteActions environmentId={book.environmentId} onAction={selectedTextAction} />
+            <QuoteActions thread={thread} onAction={selectedTextAction} />
             {reading.canWrite ? (
               <Button
                 size="sm"

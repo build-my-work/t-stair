@@ -2806,6 +2806,7 @@ export default function ChatView(props: ChatViewProps) {
     addSubagentsSurfaceStable,
     closePreviewPanelStable,
     copyRightPanelFilePathStable,
+    copyRightPanelMindmapLinkStable,
     createBrowserSurface,
     createBrowserSurfaceStable,
     duplicateBrowserSurfaceStable,
@@ -2814,6 +2815,7 @@ export default function ChatView(props: ChatViewProps) {
     onOpenToolDiffStable,
     openChangesFromThreadPanelStable,
     openFileSurfaceStable,
+    openProjectNotionPage,
     toggleRightPanelMaximizedStable,
     toggleRightPanelStable,
     toggleThreadPanelStable,
@@ -3998,6 +4000,13 @@ export default function ChatView(props: ChatViewProps) {
                   : (delegatedFromEnvironment?.label ?? activeThreadShell.linkOrigin.label)
               }
               activeProject={activeProject ?? null}
+              notionProviderThreadId={
+                selectedProvider === "codex"
+                  ? serverThread?.providerInstanceId === activeProviderInstanceId
+                    ? (serverThread?.activeProviderThreadId ?? null)
+                    : null
+                  : undefined
+              }
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
@@ -4700,8 +4709,11 @@ export default function ChatView(props: ChatViewProps) {
           onCloseAllSurfaces={closeAllRightPanelSurfacesStable}
           onMoveSurfaces={moveRightPanelSurfacesStable}
           onCopyFilePath={copyRightPanelFilePathStable}
+          onCopyMindmapLink={copyRightPanelMindmapLinkStable}
+          workspaceFilesAtProjectRoot={activeWorkspaceRoot === activeProjectCwd}
           onAddBrowser={() => createBrowserSurface()}
           onAddBrowserInProfile={createBrowserSurfaceStable}
+          onOpenProjectNotionPage={openProjectNotionPage}
           onDuplicateBrowser={duplicateBrowserSurfaceStable}
           onAddTerminal={addTerminalSurfaceStable}
           onAddDiff={addDiffSurfaceStable}

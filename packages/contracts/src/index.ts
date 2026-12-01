@@ -4,6 +4,7 @@ export * from "./assistantCitations.ts";
 export * from "./composerContext.ts";
 export * from "./composerContextClipboard.ts";
 export * from "./stairQuote.ts";
+export * from "./notionNotes.ts";
 export * from "./stairReader.ts";
 export * from "./background.ts";
 export * from "./acpRegistry.ts";

@@ -124,6 +124,7 @@ export function NewProjectPublishHostPicker(props: {
 
 export function NewProjectSummary(props: {
   readonly name: string;
+  readonly fromNotion: boolean;
   readonly pathPreview: string;
   readonly projectsRoot: string | null;
   readonly environmentLabel: string | null;
@@ -135,9 +136,9 @@ export function NewProjectSummary(props: {
       <div className="flex min-h-8 items-center rounded-sm px-2 py-1.5">
         <PickerRowContent
           variant="palette"
-          icon={<FolderGit2Icon className={ITEM_ICON_CLASS} />}
+          icon={props.fromNotion ? <LinkIcon className={ITEM_ICON_CLASS} /> : <FolderGit2Icon className={ITEM_ICON_CLASS} />}
           title={
-            <span className="truncate">{props.name.length > 0 ? props.name : gt`New project`}</span>
+            <span className="truncate">{props.name.length > 0 ? props.name : props.fromNotion ? gt`Notion project` : gt`New project`}</span>
           }
           description={
             <span className="truncate text-muted-foreground/85 text-xs">

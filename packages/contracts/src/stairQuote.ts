@@ -47,6 +47,7 @@ export const isStairWebSelection = Schema.is(StairWebSelection);
 export const StairQuoteAction = Schema.Literals([
   "note",
   "choose-note",
+  "new-note",
   "chat",
   "choose-chat",
   "new-chat",

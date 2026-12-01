@@ -7,6 +7,7 @@ import {
   DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@t3tools/contracts";
+import type { DesktopPreviewNoteTarget } from "@t3tools/contracts";
 import type {
   DesktopPreviewAnnotationTheme,
   DesktopPreviewAnnotationVoiceConfig,
@@ -30,6 +31,7 @@ import type {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { normalizePreviewUrl } from "@t3tools/shared/preview";
+import { isStairMindmapUrl } from "@t3tools/shared/stairMindmapLink";
 import {
   BrowserWindow,
   ClipboardItem,
@@ -120,6 +122,7 @@ export interface PreviewTabState {
   zoomFactor: number;
   pictureInPicture: boolean;
   colorScheme: DesktopPreviewColorScheme;
+  noteTarget?: DesktopPreviewNoteTarget;
   audioMuted: boolean;
   audible: boolean;
   controller: "human" | "agent" | "none";
@@ -1736,11 +1739,26 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       if (!forwarded || !PAGE_FIRST_FORWARDED_COMMANDS.has(forwarded.command)) return;
       host.send(MENU_ACTION_CHANNEL, forwarded.command);
     };
+    const routeMindmapLink = (event: Electron.Event, url: string) => {
+      if (!isStairMindmapUrl(url)) return;
+      event.preventDefault();
+      runFork(emitOpenLink({ tabId, url, background: false }));
+    };
+    const redirectMindmapLink = (
+      event: Electron.Event,
+      url: string,
+      _inPlace: boolean,
+      mainFrame: boolean,
+    ) => {
+      if (mainFrame) routeMindmapLink(event, url);
+    };
     yield* Scope.addFinalizer(
       scope,
       attempt({ operation: "detachListeners", tabId, webContentsId: wc.id }, () => {
         cancelFaviconCapture();
         leavingGuests.delete(wc.id);
+        wc.off("will-navigate", routeMindmapLink);
+        wc.off("will-redirect", redirectMindmapLink);
         wc.off("did-start-navigation", navigationStarted);
         wc.off("will-prevent-unload", unloadBlocked);
         wc.off("did-navigate", syncNavigation);
@@ -1765,6 +1783,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     const install = Effect.fn("PreviewManager.installWebContentsListeners")(function* () {
       yield* attempt({ operation: "attachListeners", tabId, webContentsId: wc.id }, () => {
         wc.setIgnoreMenuShortcuts(true);
+        wc.on("will-navigate", routeMindmapLink);
+        wc.on("will-redirect", redirectMindmapLink);
         wc.on("did-start-navigation", navigationStarted);
         wc.on("will-prevent-unload", unloadBlocked);
         wc.on("did-navigate", syncNavigation);
@@ -1782,6 +1802,10 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.ipc.on(PAGE_UNHANDLED_SHORTCUT_CHANNEL, pageUnhandledShortcut);
         detachPasskeys = passkeys.attachGuest(wc);
         wc.setWindowOpenHandler((details) => {
+          if (isStairMindmapUrl(details.url)) {
+            runFork(emitOpenLink({ tabId, url: details.url, background: false }));
+            return { action: "deny" };
+          }
           const action = previewWindowOpenAction(details);
           if (action === "popup") {
             return { action: "allow", overrideBrowserWindowOptions: POPUP_WINDOW_OPTIONS };
@@ -2778,6 +2802,15 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     browserHost.setShown(serverTab, shown);
     yield* assertTabAudioMuted(tabId).pipe(Effect.ignore);
   });
+
+  const setNoteTarget = (tabId: string, target: DesktopPreviewNoteTarget) =>
+    SynchronizedRef.update(tabsRef, (tabs) => {
+      const tab = tabs.get(tabId);
+      if (!tab) return tabs;
+      return replaceMap(tabs, (copy) => copy.set(tabId, { ...tab, noteTarget: target }));
+    });
+  const getNoteTarget = (tabId: string) =>
+    SynchronizedRef.get(tabsRef).pipe(Effect.map((tabs) => tabs.get(tabId)?.noteTarget ?? null));
 
   const setCaptureDrawn = Effect.fn("PreviewManager.setCaptureDrawn")(function* (
     tabId: string,
@@ -3958,6 +3991,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     setShown,
     setCaptureDrawn,
     setColorScheme,
+    setNoteTarget,
+    getNoteTarget,
     setMainWindow,
     setForwardedShortcuts: (shortcuts: ReadonlyArray<PreviewForwardedShortcut>) =>
       Effect.sync(() => {
@@ -4185,6 +4220,11 @@ export class PreviewManager extends Context.Service<
       tabId: string,
       colorScheme: DesktopPreviewColorScheme,
     ) => Effect.Effect<void, PreviewManagerError>;
+    readonly setNoteTarget: (
+      tabId: string,
+      target: DesktopPreviewNoteTarget,
+    ) => Effect.Effect<void>;
+    readonly getNoteTarget: (tabId: string) => Effect.Effect<DesktopPreviewNoteTarget>;
     readonly setZoomFactor: (
       tabId: string,
       zoomFactor: number,
@@ -4357,6 +4397,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     findInPage: operations.findInPage,
     stopFindInPage: operations.stopFindInPage,
     setColorScheme: operations.setColorScheme,
+    setNoteTarget: operations.setNoteTarget,
+    getNoteTarget: operations.getNoteTarget,
     setZoomFactor: operations.setZoomFactor,
     setAudioMuted: operations.setAudioMuted,
     setShown: operations.setShown,

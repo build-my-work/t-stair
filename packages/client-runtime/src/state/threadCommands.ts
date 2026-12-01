@@ -579,6 +579,14 @@ export function createThreadEnvironmentAtoms<R, E>(
           bumpMcpGatewayRevision(registry, environmentId);
         }),
     }),
+    listNotionMcpServers: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commands:provider:list-notion-mcp-servers",
+      tag: WS_METHODS.providerNotionMcpList,
+    }),
+    checkNotionMcpPage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commands:thread:check-notion-mcp-page",
+      tag: WS_METHODS.providerNotionMcpCheckPage,
+    }),
   };
   const commands = {
     ...sent,

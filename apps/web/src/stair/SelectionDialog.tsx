@@ -22,10 +22,12 @@ import { environmentProjects, projectNoteAppendAllowedAtom } from "~/state/proje
 import {
   addQuoteToComposer,
   appendSelectionNote,
+  isNoteAction,
   offerNoteRetry,
   preferredNote,
   useStairSelection,
 } from "./selection";
+import { NotionNoteTarget } from "./NotionNoteTarget";
 
 type Request = NonNullable<ReturnType<typeof useStairSelection.getState>["request"]>;
 type TargetProps = {
@@ -188,7 +190,7 @@ function OpenSelectionDialog({ request }: { request: Request }) {
   const [pending, setPending] = useState(false);
   const ref = { environmentId: request.quote.environmentId, projectId: request.quote.projectId };
   const project = useAtomValue(environmentProjects.projectAtom(ref));
-  const note = request.action === "note" || request.action === "choose-note";
+  const note = isNoteAction(request.action);
   if (!project) return null;
   const targetProps = { request, project: ref, pending, setPending };
   return (
@@ -201,7 +203,14 @@ function OpenSelectionDialog({ request }: { request: Request }) {
       }}
     >
       <DialogPopup>
-        {note ? (
+        {request.notion ? (
+          <NotionNoteTarget
+            {...targetProps}
+            rootPageId={request.notion.rootPageId}
+            onClose={() => closeSelection(request)}
+            onCancel={() => cancelNote(request)}
+          />
+        ) : note ? (
           <NoteTarget {...targetProps} cwd={project.workspaceRoot} />
         ) : (
           <ChatTarget {...targetProps} />

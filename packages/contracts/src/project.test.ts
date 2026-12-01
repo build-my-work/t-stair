@@ -3,7 +3,31 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 
-import { ProjectFaviconPath, ReceivedProjectIcon } from "./project.ts";
+import { ProjectFaviconPath, ReceivedProjectIcon, parseNotionProjectPageLink, NotionProjectPageUrl } from "./project.ts";
+
+describe("Notion project page links", () => {
+  const pageId = "0123456789abcdef0123456789abcdef";
+
+  it("takes the page from a full link and suggests its title", () => {
+    const url = `https://team.notion.site/Reading-Notes-${pageId}`;
+    expect(parseNotionProjectPageLink(`${url}?pvs=4#block`)).toEqual({
+      url,
+      suggestedTitle: "Reading Notes",
+      pageId,
+    });
+    expect(
+      parseNotionProjectPageLink(`https://www.notion.so/${pageId}`)?.suggestedTitle,
+    ).toBeNull();
+  });
+
+  it("rejects foreign hosts and Notion links that peek at a different page", () => {
+    const valid = Schema.is(NotionProjectPageUrl);
+    expect(valid(`https://notion.so.example/${pageId}`)).toBe(false);
+    expect(valid(`https://www.notion.so/${pageId}?p=${pageId}`)).toBe(false);
+    expect(valid(`https://www.notion.so/${pageId}`)).toBe(true);
+  });
+});
+
 
 const decodeFaviconPath = Schema.decodeUnknownEffect(ProjectFaviconPath);
 

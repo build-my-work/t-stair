@@ -58,6 +58,7 @@ import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   type Project,
   resolveEnvironmentMachineKind,
+  parseNotionProjectPageLink,
   type ScopedProjectRef,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -113,6 +114,7 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
+import { useComposerDraftStore } from "../composerDraftStore";
 import {
   queueWorkspaceFocusFromPalette,
   restoreWorkspaceFocusFromPalette,
@@ -129,6 +131,8 @@ import { configuredHostedAppUrl } from "../hostedPairing";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
+import { previewEnvironment } from "../state/preview";
+import { openProjectNotionPage } from "../browser/openProjectNotionPage";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
@@ -626,7 +630,15 @@ function OpenCommandPaletteDialog(props: {
   const [newProjectFlow, setNewProjectFlow] = useState<{
     readonly environmentId: EnvironmentId;
     readonly sourcesEnvironmentId: EnvironmentId | null;
+    readonly type: "git" | "notion";
   } | null>(null);
+  const switchNewProjectType = useStableCallback(async () => {
+    setNewProjectFlow((flow) =>
+      flow === null ? null : { ...flow, type: flow.type === "git" ? "notion" : "git" },
+    );
+    setQuery("");
+    clearTypedHighlight();
+  });
   const [newProjectPublishes, setNewProjectPublishes] = useState(false);
   const [newProjectPublishKind, setNewProjectPublishKind] =
     useState<SourceControlProviderKind | null>(null);
@@ -680,6 +692,7 @@ function OpenCommandPaletteDialog(props: {
     }
     return true;
   };
+  const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const openProjectNewThread = (projectRef: ScopedProjectRef) => {
     const group =
       addProjectDraftId === null
@@ -693,9 +706,21 @@ function OpenCommandPaletteDialog(props: {
     projectOpen: ReturnType<typeof captureProjectOpen>,
   ): Promise<void> => {
     if (!projectOpen.isCurrent()) return;
-    if (project !== null && (await moveDraftToAddedProject(project, projectOpen.pathname))) return;
-    if (router.latestLocation.pathname === projectOpen.pathname) {
-      await openProjectNewThread(projectRef);
+    const moved =
+      project !== null && (await moveDraftToAddedProject(project, projectOpen.pathname));
+    const opened = moved
+      ? addProjectDraftId === null
+        ? null
+        : useComposerDraftStore.getState().getDraftSession(addProjectDraftId)
+      : router.latestLocation.pathname === projectOpen.pathname
+        ? await openProjectNewThread(projectRef)
+        : null;
+    if (opened && project?.notionPageUrl) {
+      await openProjectNotionPage({
+        threadRef: scopeThreadRef(projectRef.environmentId, opened.threadId),
+        url: project.notionPageUrl,
+        openPreview,
+      });
     }
   };
   const openAddedProject = async (
@@ -1242,6 +1267,10 @@ function OpenCommandPaletteDialog(props: {
     environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
       ?.newProjectsRoot ?? null;
 
+  const supportsNotionProjects = (environmentId: EnvironmentId) =>
+    environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
+      ?.environment.capabilities.notionProjects === true;
+
   const offeredProvidersFor = (environmentId: EnvironmentId | null) =>
     environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
       ?.settings.offeredSourceControlProviders;
@@ -1252,7 +1281,7 @@ function OpenCommandPaletteDialog(props: {
   ): void => {
     setAddProjectEnvironmentId(environmentId);
     setAddProjectCloneFlow(null);
-    setNewProjectFlow({ environmentId, sourcesEnvironmentId });
+    setNewProjectFlow({ environmentId, sourcesEnvironmentId, type: "git" });
     setNewProjectPublishes(false);
     setNewProjectPublishKind(null);
     pushPaletteView({
@@ -1836,6 +1865,36 @@ function OpenCommandPaletteDialog(props: {
         openNewProjectFlow();
       },
     });
+  }
+
+  const notionThread = activeThread
+    ? {
+        environmentId: activeThread.environmentId,
+        threadId: activeThread.id,
+        projectId: activeThread.projectId,
+      }
+    : activeDraftThread;
+  if (notionThread?.projectId) {
+    const notionPageUrl = projects.find(
+      (project) =>
+        project.id === notionThread.projectId &&
+        project.environmentId === notionThread.environmentId,
+    )?.notionPageUrl;
+    if (notionPageUrl !== undefined) {
+      actionItems.push({
+        kind: "action",
+        value: "action:open-project-notion",
+        searchTerms: ["notion", "project homepage", "browser"],
+        title: gt("Open project Notion page"),
+        icon: <LinkIcon className={ITEM_ICON_CLASS} />,
+        run: () =>
+          openProjectNotionPage({
+            threadRef: scopeThreadRef(notionThread.environmentId, notionThread.threadId),
+            url: notionPageUrl,
+            openPreview,
+          }),
+      });
+    }
   }
 
   const addProjectAction: CommandPaletteActionItem = {
@@ -2445,8 +2504,12 @@ function OpenCommandPaletteDialog(props: {
     );
   };
 
+  const newProjectFromNotion = newProjectFlow?.type === "notion";
+  const canCreateNotionProject =
+    newProjectFlow !== null && supportsNotionProjects(newProjectFlow.environmentId);
+  const notionPage = newProjectFromNotion ? parseNotionProjectPageLink(query) : null;
   const newProjectPublishTargets =
-    newProjectFlow === null
+    newProjectFlow === null || newProjectFromNotion
       ? []
       : getNewProjectPublishTargets(
           sourceControlDiscovery.data ?? null,
@@ -2456,10 +2519,16 @@ function OpenCommandPaletteDialog(props: {
     newProjectPublishTargets,
     newProjectPublishKind,
   );
-  const newProjectName = query.trim();
+  const newProjectName = newProjectFromNotion
+    ? notionPage === null
+      ? ""
+      : (notionPage.suggestedTitle ?? gt("Notion project"))
+    : query.trim();
   const canSubmitNewProject =
     newProjectFlow !== null &&
     newProjectName.length > 0 &&
+    (!newProjectFromNotion || canCreateNotionProject) &&
+    canCreateProject &&
     !isCreatingNewProject &&
     canCreateProjectInEnvironment(browseEnvironment?.connection.phase);
 
@@ -2476,6 +2545,7 @@ function OpenCommandPaletteDialog(props: {
         {
           environmentId: newProjectFlow.environmentId,
           name: newProjectName,
+          ...(notionPage === null ? {} : { notionPageUrl: notionPage.url }),
           publishTo: newProjectPublishes ? newProjectPublishTarget : null,
         },
         (projectRef, project) => openSyncedProject(projectRef, project, projectOpen),
@@ -2824,7 +2894,10 @@ function OpenCommandPaletteDialog(props: {
               `new-project:environment:${option.environmentId}`,
               switchNewProjectEnvironment,
             ),
-            ...(isCreatingNewProject ? { disabled: true } : {}),
+            ...(isCreatingNewProject ||
+            (newProjectFromNotion && !supportsNotionProjects(option.environmentId))
+              ? { disabled: true }
+              : {}),
             ...(option.environmentId === newProjectFlow.environmentId
               ? {
                   titleTrailingContent: (
@@ -2911,6 +2984,32 @@ function OpenCommandPaletteDialog(props: {
     displayedGroups = [
       ...(newProjectMachineGroup ? [newProjectMachineGroup] : []),
       ...newProjectOptionGroups,
+      ...(canCreateNotionProject || newProjectFromNotion
+        ? [
+            {
+              value: "new-project-type",
+              label: "",
+              items: [
+                {
+                  kind: "action" as const,
+                  value: "new-project:switch-type",
+                  searchTerms: [],
+                  title: newProjectFromNotion
+                    ? gt("Create a Git repository")
+                    : gt("Create from a Notion page"),
+                  icon: newProjectFromNotion ? (
+                    <FolderGit2Icon className={ITEM_ICON_CLASS} />
+                  ) : (
+                    <LinkIcon className={ITEM_ICON_CLASS} />
+                  ),
+                  disabled: isCreatingNewProject,
+                  keepOpen: true,
+                  run: switchNewProjectType,
+                },
+              ],
+            },
+          ]
+        : []),
       ...(newProjectExistingGroup ? [newProjectExistingGroup] : []),
     ];
   } else if (addProjectCloneFlow?.step === "repository") {
@@ -2928,7 +3027,7 @@ function OpenCommandPaletteDialog(props: {
     workspaceFolder !== null
       ? gt`Choose a workspace folder`
       : newProjectFlow !== null
-        ? gt`Project name`
+        ? newProjectFromNotion ? gt`Notion page URL` : gt`Project name`
         : (remoteProjectInputPlaceholder(addProjectCloneFlow, messages) ??
           getCommandPaletteInputPlaceholder(paletteMode, messages));
   const isSubmenu = paletteMode === "submenu" || paletteMode === "submenu-browse";
@@ -3489,7 +3588,7 @@ function OpenCommandPaletteDialog(props: {
 
   return (
     <CommandPaletteContent
-      key={`${viewStack.length}-${browseGeneration}-${isBrowsing}-${newProjectFlow ? "new-project" : (addProjectCloneFlow?.step ?? "none")}`}
+      key={`${viewStack.length}-${browseGeneration}-${isBrowsing}-${newProjectFlow?.type ?? addProjectCloneFlow?.step ?? "none"}`}
       aria-label={gt`Command palette`}
       autoHighlight={autoHighlightsFirstRow ? "always" : false}
       footerActionLabel={footerActionLabel}
@@ -3558,10 +3657,16 @@ function OpenCommandPaletteDialog(props: {
       {newProjectPathPreview !== null ? (
         <NewProjectSummary
           name={newProjectName}
+          fromNotion={newProjectFromNotion}
           pathPreview={newProjectPathPreview}
           projectsRoot={newProjectsRoot}
           environmentLabel={newProjectEnvironmentLabel}
         />
+      ) : null}
+      {newProjectFromNotion && query.trim().length > 0 && notionPage === null ? (
+        <p className="px-4 py-2 text-sm text-muted-foreground">
+          <T>Enter a full Notion page link.</T>
+        </p>
       ) : null}
       {addProjectCloneFlow?.step === "confirm" ? (
         <RemoteRepositorySummary

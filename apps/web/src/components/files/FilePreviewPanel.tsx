@@ -2,6 +2,7 @@ import { CreateMindmapAction } from "~/stair/CreateMindmapAction";
 import { QuoteActions } from "~/stair/QuoteActions";
 import { captureFileSelection, textLocation } from "~/stair/readingRange";
 import { requestSelection } from "~/stair/selection";
+import { useRouter } from "@tanstack/react-router";
 import type { StairBook, StairQuote } from "@t3tools/contracts";
 import { StairReader } from "~/stair/Reader";
 import { useProject } from "~/state/entities";
@@ -1421,6 +1422,7 @@ function FilePreviewPanelContent({
     if (pending) useRightPanelStore.getState().keepFile(threadRef, path);
     onPendingChange(path, pending);
   });
+  const router = useRouter();
   const relativePath =
     attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath;
   const draft = typeof composerDraftTarget === "string";
@@ -2039,10 +2041,11 @@ function FilePreviewPanelContent({
               className="flex shrink-0 gap-1 border-b border-border/60 px-3 py-1"
             >
               <QuoteActions
-                environmentId={environmentId}
+                thread={threadRef}
                 menuPopupRef={fileSelectionMenu}
                 onAction={(action) =>
                   requestSelection(
+                    router,
                     threadRef,
                     fileSelection.source,
                     fileSelection.text,
