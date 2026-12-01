@@ -34,6 +34,7 @@ import {
   type OrchestrationV2TurnItem,
   type RunAttemptId,
   type ServerProviderSkill,
+  type StairQuote,
   type RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -261,7 +262,8 @@ interface MessagesTimelineProps {
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
-  onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
+  /** Null for a main chat that cannot start a side chat. Omit for other timelines. */
+  onAskInSideChat?: ((quote: StairQuote) => void) | null | undefined;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
@@ -399,7 +401,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   citationRequest = null,
   citationHistory = CITED_HISTORY_LOADING,
   onCiteAssistantText,
-  onAskAssistantTextInSideChat,
+  onAskInSideChat,
   onReplyToResponse,
   isWorking,
   syncing = false,
@@ -1715,15 +1717,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
             // Scopes the find ::highlight rules in index.css to a timeline that is searching.
             data-thread-find-highlights={findActive ? "" : undefined}
           >
-            {(onCiteAssistantText || onAskAssistantTextInSideChat || readFromHere) &&
+            {(onCiteAssistantText || onAskInSideChat || readFromHere) &&
             citationThreadRef ? (
               <AssistantSelectionToolbar
                 viewport={timelineViewportElement}
                 threadRef={citationThreadRef}
                 {...(onCiteAssistantText ? { onCite: onCiteAssistantText } : {})}
-                {...(onAskAssistantTextInSideChat
-                  ? { onAskInSideChat: onAskAssistantTextInSideChat }
-                  : {})}
+                onAskInSideChat={onAskInSideChat}
                 {...(readFromHere ? { readFromHere } : {})}
               />
             ) : null}

@@ -6,6 +6,7 @@ import {
   type ModelSelection,
   type RuntimeMode,
   type ScopedThreadRef,
+  type StairQuote,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
@@ -22,6 +23,8 @@ import {
 import { useRef } from "react";
 
 import { newMessageId, newThreadId, randomUUID } from "~/lib/utils";
+import { requestSideChatComposerFocus } from "~/lib/workspaceFocus";
+import { addQuoteToComposer } from "~/stair/selection";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -38,7 +41,7 @@ export type SideChatMessage = Pick<
 > & { readonly titleSeed: string };
 
 /** What a new side chat starts with: a message it sends, or a prompt left unsent in its composer. */
-type SideChatStart = { readonly message?: SideChatMessage; readonly draft?: string };
+type SideChatStart = { readonly message?: SideChatMessage; readonly draft?: string; readonly quote?: StairQuote };
 
 /**
  * Starts side chats from `threadRef`, or offers none when it is null. `open` forks the thread,
@@ -140,14 +143,15 @@ export function useSideChat(input: {
         return false;
       }
     }
+    const { quote } = content;
     // Send before showing the tab: closing a tab whose side chat has no run deletes it.
     if (message) {
-      const { titleSeed, ...content } = message;
+      const { titleSeed, ...turnMessage } = message;
       const turn = await startThreadTurn({
         environmentId: threadRef.environmentId,
         input: {
           threadId: targetThreadId,
-          message: { messageId: newMessageId(), role: "user", ...content },
+          message: { messageId: newMessageId(), role: "user", ...turnMessage },
           ...(modelSelection === undefined ? {} : { modelSelection }),
           titleSeed,
           runtimeMode,
@@ -164,11 +168,16 @@ export function useSideChat(input: {
         return false;
       }
     } else {
+      if (quote && !addQuoteToComposer(targetRef, quote)) {
+        discard();
+        return false;
+      }
       const drafts = useComposerDraftStore.getState();
       if (modelSelection !== undefined) drafts.setModelSelection(targetRef, modelSelection);
       if (draft !== undefined) drafts.setPrompt(targetRef, draft);
     }
     useRightPanelStore.getState().openThread(threadRef, targetThreadId);
+    if (quote) requestSideChatComposerFocus(targetThreadId);
     return true;
   };
   const begin = async (content: SideChatStart) => {
@@ -182,6 +191,7 @@ export function useSideChat(input: {
   return {
     available: input.threadRef !== null,
     open: useStableCallback((message?: SideChatMessage) => begin(message ? { message } : {})),
+    openQuote: useStableCallback((quote: StairQuote) => begin({ quote })),
     openDraft: useStableCallback((draft: string) => {
       if (!input.threadRef || pendingRef.current) return false;
       void begin({ draft });
