@@ -10,6 +10,8 @@ import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as McpAppRequests from "../mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "../mcpApps/McpSignIn.ts";
+import * as NotionMcp from "../mcpApps/NotionMcp.ts";
+import * as ProjectNotionNotes from "../project/ProjectNotionNotes.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
@@ -439,6 +441,12 @@ export const layerProduction = Layer.mergeAll(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
   ),
   layer,
+  NotionMcp.layer.pipe(
+    Layer.provide(Layer.merge(layerThreadManagementProvided, layerProviderSessionManagerProvided)),
+  ),
+  ProjectNotionNotes.layer.pipe(
+    Layer.provide(Layer.merge(ProjectStore.layer, ProjectionStore.layer)),
+  ),
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,
   layerScheduledTaskProvided,

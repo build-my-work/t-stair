@@ -192,6 +192,11 @@ import {
   ProviderMcpSignInError,
   ProviderMcpSignInStartInput,
   ProviderMcpSignInStartResult,
+  ProviderNotionMcpCheckPageInput,
+  ProviderNotionMcpCheckPageResult,
+  ProviderNotionMcpError,
+  ProviderNotionMcpListInput,
+  ProviderNotionMcpListResult,
   ProviderUploadFeedbackError,
   ProviderUploadFeedbackInput,
   ProviderUploadFeedbackResult,
@@ -495,6 +500,13 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 import { ProjectAppendNoteError, ProjectAppendNoteInput } from "./stairQuote.ts";
 import {
+  ProjectNotionChildrenInput,
+  ProjectNotionChildrenResult,
+  ProjectNotionNoteError,
+  ProjectSaveNotionNoteInput,
+  ProjectSaveNotionNoteResult,
+} from "./notionNotes.ts";
+import {
   StairBook,
   StairReaderError,
   StairReaderMutation,
@@ -511,6 +523,8 @@ export const WS_METHODS = {
   projectsWriteFile: "projects.writeFile",
   projectsCreateMindmap: "projects.createMindmap",
   projectsAppendNote: "projects.appendNote",
+  projectsNotionChildren: "projects.notionChildren",
+  projectsSaveNotionNote: "projects.saveNotionNote",
   projectsReadBook: "projects.readBook",
   projectsUpdateBook: "projects.updateBook",
   projectsMutate: "projects.mutate",
@@ -543,6 +557,8 @@ export const WS_METHODS = {
   providerUploadFeedback: "provider.uploadFeedback",
   providerMcpSignInStart: "provider.mcpSignIn.start",
   providerMcpSignInComplete: "provider.mcpSignIn.complete",
+  providerNotionMcpList: "provider.notionMcp.list",
+  providerNotionMcpCheckPage: "provider.notionMcp.checkPage",
   providerAuthStart: "provider.auth.start",
   providerConsumeResetCredit: "provider.consumeResetCredit",
   providerAuthComplete: "provider.auth.complete",
@@ -1714,6 +1730,17 @@ const WsProjectsAppendNoteRpc = Rpc.make(WS_METHODS.projectsAppendNote, {
   error: Schema.Union([ProjectAppendNoteError, EnvironmentAuthorizationError]),
 });
 
+const WsProjectsNotionChildrenRpc = Rpc.make(WS_METHODS.projectsNotionChildren, {
+  payload: ProjectNotionChildrenInput,
+  success: ProjectNotionChildrenResult,
+  error: Schema.Union([ProjectNotionNoteError, EnvironmentAuthorizationError]),
+});
+const WsProjectsSaveNotionNoteRpc = Rpc.make(WS_METHODS.projectsSaveNotionNote, {
+  payload: ProjectSaveNotionNoteInput,
+  success: ProjectSaveNotionNoteResult,
+  error: Schema.Union([ProjectNotionNoteError, EnvironmentAuthorizationError]),
+});
+
 const WsProjectsReadBookRpc = Rpc.make(WS_METHODS.projectsReadBook, {
   payload: StairBook,
   success: StairReaderState,
@@ -1885,6 +1912,18 @@ const WsProviderMcpSignInCompleteRpc = Rpc.make(WS_METHODS.providerMcpSignInComp
   payload: ProviderMcpSignInCompleteInput,
   success: ProviderMcpSignInCompleteResult,
   error: Schema.Union([ProviderMcpSignInError, EnvironmentAuthorizationError]),
+});
+
+const WsProviderNotionMcpListRpc = Rpc.make(WS_METHODS.providerNotionMcpList, {
+  payload: ProviderNotionMcpListInput,
+  success: ProviderNotionMcpListResult,
+  error: Schema.Union([ProviderNotionMcpError, EnvironmentAuthorizationError]),
+});
+
+const WsProviderNotionMcpCheckPageRpc = Rpc.make(WS_METHODS.providerNotionMcpCheckPage, {
+  payload: ProviderNotionMcpCheckPageInput,
+  success: ProviderNotionMcpCheckPageResult,
+  error: Schema.Union([ProviderNotionMcpError, EnvironmentAuthorizationError]),
 });
 
 const WsSubscribeVcsBranchRpc = Rpc.make(WS_METHODS.subscribeVcsBranch, {
@@ -2709,6 +2748,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsWriteFileRpc,
   WsProjectsCreateMindmapRpc,
   WsProjectsAppendNoteRpc,
+  WsProjectsNotionChildrenRpc,
+  WsProjectsSaveNotionNoteRpc,
   WsProjectsReadBookRpc,
   WsProjectsUpdateBookRpc,
   WsProjectsMutateRpc,
@@ -2734,6 +2775,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsProviderUploadFeedbackRpc,
   WsProviderMcpSignInStartRpc,
   WsProviderMcpSignInCompleteRpc,
+  WsProviderNotionMcpListRpc,
+  WsProviderNotionMcpCheckPageRpc,
   WsSubscribeVcsStatusRpc,
   WsSubscribeVcsBranchRpc,
   WsVcsRefreshBranchRpc,

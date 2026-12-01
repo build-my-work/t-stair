@@ -40,19 +40,21 @@ export function McpSignInAction({
   providerThreadId,
   server,
   noticeAt,
+  onSignedIn,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly providerThreadId: ProviderThreadId;
   readonly server: string;
   /** When the environment raised the notice, in epoch milliseconds. */
-  readonly noticeAt: number;
+  readonly noticeAt?: number;
+  readonly onSignedIn?: () => void;
 }) {
   const gt = useGT();
   const formId = useId();
   const allowed = useAtomValue(threadEnvironment.mcpSignInStart.permissionAtom(environmentId));
   const signedIn = useAtomValue(
-    threadEnvironment.mcpSignedInAtom(environmentId, { threadId, server, noticeAt }),
+    threadEnvironment.mcpSignedInAtom(environmentId, { threadId, server, noticeAt: noticeAt ?? 0 }),
   );
   const start = useAtomCommand(threadEnvironment.mcpSignInStart, { reportFailure: false });
   const complete = useAtomCommand(threadEnvironment.mcpSignInComplete, { reportFailure: false });
@@ -71,6 +73,7 @@ export function McpSignInAction({
   const done = () => {
     close();
     toastManager.add({ type: "success", title: gt("Signed in to {server}", { server }) });
+    onSignedIn?.();
   };
   const begin = async () => {
     const current = ++attempt.current;
@@ -105,7 +108,7 @@ export function McpSignInAction({
 
   return (
     <>
-      {signedIn ? (
+      {noticeAt !== undefined && signedIn ? (
         <span className="shrink-0 text-sm text-success-foreground">
           <T>Signed in</T>
         </span>

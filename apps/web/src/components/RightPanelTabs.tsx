@@ -55,6 +55,7 @@ import {
   FileDiff,
   Files,
   Globe2,
+  LinkIcon,
   MessagesSquare,
   Plus,
   TerminalSquare,
@@ -93,6 +94,7 @@ import {
   Menu,
   MenuItem,
   MenuPopup,
+  MenuSeparator,
   MenuShortcut,
   MenuSub,
   MenuSubPopup,
@@ -164,10 +166,13 @@ export interface RightPanelTabsProps {
   onCloseAllSurfaces: () => void;
   onMoveSurfaces?: (surfaceIds: readonly string[], targetId: string) => void;
   onCopyFilePath: (relativePath: string) => void;
+  onCopyMindmapLink?: (relativePath: string) => void;
+  workspaceFilesAtProjectRoot?: boolean;
   onDuplicateBrowser?: (surface: RightPanelSurface) => void;
   onAddBrowser: () => void;
   /** Keep separate from the DOM click handler so a MouseEvent cannot become a profile id. */
   onAddBrowserInProfile: (profileId: string) => void;
+  onOpenProjectNotionPage?: (() => void) | undefined;
   onAddTerminal: () => void;
   onAddDiff: () => void;
   onAddFiles: () => void;
@@ -244,6 +249,7 @@ type TabContextMenuAction =
   | "open-in-main-view"
   | "rename"
   | "copy-path"
+  | "copy-mindmap-link"
   | "duplicate"
   | "toggle-mute"
   | "close"
@@ -346,9 +352,36 @@ function SurfaceMenuItem(props: {
   return <DisabledReasonTooltip reason={props.disabledReason} trigger={item} />;
 }
 
+function BrowserMenuItems(props: {
+  profiles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  onAddBrowserInProfile: RightPanelTabsProps["onAddBrowserInProfile"];
+  onOpenProjectNotionPage: RightPanelTabsProps["onOpenProjectNotionPage"];
+}) {
+  const gt = useGT();
+  return (
+    <>
+      {props.onOpenProjectNotionPage && (
+        <>
+          <MenuItem onClick={props.onOpenProjectNotionPage}>
+            <LinkIcon />
+            {gt("Open project Notion page")}
+          </MenuItem>
+          <MenuSeparator />
+        </>
+      )}
+      {props.profiles.map((profile) => (
+        <MenuItem key={profile.id} onClick={() => props.onAddBrowserInProfile(profile.id)}>
+          <span className="min-w-0 truncate">{profile.name}</span>
+        </MenuItem>
+      ))}
+    </>
+  );
+}
+
 function RightPanelEmptyState(props: {
   onAddBrowser: () => void;
   onAddBrowserInProfile: (profileId: string) => void;
+  onOpenProjectNotionPage: RightPanelTabsProps["onOpenProjectNotionPage"];
   browserProfiles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   onAddTerminal: () => void;
   onAddDiff: () => void;
@@ -570,14 +603,11 @@ function RightPanelEmptyState(props: {
                       <ChevronDown className="size-3.5" />
                     </MenuTrigger>
                     <MenuPopup align="end" side="bottom" sideOffset={6} className="max-w-56">
-                      {props.browserProfiles.map((profile) => (
-                        <MenuItem
-                          key={profile.id}
-                          onClick={() => props.onAddBrowserInProfile(profile.id)}
-                        >
-                          <span className="min-w-0 truncate">{profile.name}</span>
-                        </MenuItem>
-                      ))}
+                      <BrowserMenuItems
+                        profiles={props.browserProfiles}
+                        onAddBrowserInProfile={props.onAddBrowserInProfile}
+                        onOpenProjectNotionPage={props.onOpenProjectNotionPage}
+                      />
                     </MenuPopup>
                   </Menu>
                 ) : null}
@@ -1403,6 +1433,13 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       items.push({ id: "rename", label: gt("Rename") });
     if (surface.kind === "file" && surface.attachment === undefined) {
       items.push({ id: "copy-path", label: gt("Copy path") });
+      if (
+        props.onCopyMindmapLink &&
+        (surface.projectRoot || props.workspaceFilesAtProjectRoot) &&
+        /\.drawnix$/iu.test(surface.relativePath)
+      ) {
+        items.push({ id: "copy-mindmap-link", label: gt("Copy mind map link") });
+      }
     }
     const menuPreviewTabId = previewTabIdOf(surface, props.previewSessions);
     const menuOverlay = menuPreviewTabId ? (props.desktopByTabId[menuPreviewTabId] ?? null) : null;
@@ -1462,6 +1499,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       case "copy-path":
         if (surface.kind === "file" && surface.attachment === undefined) {
           props.onCopyFilePath(surface.relativePath);
+        }
+        break;
+      case "copy-mindmap-link":
+        if (surface.kind === "file" && surface.attachment === undefined) {
+          props.onCopyMindmapLink?.(surface.relativePath);
         }
         break;
       case "duplicate":
@@ -1728,14 +1770,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                             <MenuShortcut>{action.shortcut}</MenuShortcut>
                           </MenuSubTrigger>
                           <MenuSubPopup className="max-w-56">
-                            {browserProfiles.map((profile) => (
-                              <MenuItem
-                                key={profile.id}
-                                onClick={() => props.onAddBrowserInProfile(profile.id)}
-                              >
-                                <span className="min-w-0 truncate">{profile.name}</span>
-                              </MenuItem>
-                            ))}
+                            <BrowserMenuItems
+                              profiles={browserProfiles}
+                              onAddBrowserInProfile={props.onAddBrowserInProfile}
+                              onOpenProjectNotionPage={props.onOpenProjectNotionPage}
+                            />
                           </MenuSubPopup>
                         </MenuSub>
                       );
@@ -1822,6 +1861,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           <RightPanelEmptyState
             onAddBrowser={props.onAddBrowser}
             onAddBrowserInProfile={props.onAddBrowserInProfile}
+            onOpenProjectNotionPage={props.onOpenProjectNotionPage}
             browserProfiles={browserProfiles}
             onAddTerminal={props.onAddTerminal}
             onAddDiff={props.onAddDiff}

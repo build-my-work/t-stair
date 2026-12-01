@@ -735,7 +735,7 @@ export interface ProjectionStoreV2Shape {
       | "contextHandoffs"
       | "contextTransfers"
       | "turnItems"
-    > & { readonly hasConversation: boolean },
+    > & { readonly hasConversation: boolean; readonly projectNotionPageUrl?: string },
     ProjectionStoreV2Error
   >;
   readonly getTurnStartHistory: (
@@ -5650,17 +5650,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 WHERE thread_id = ${threadId} AND ${sql.literal(DEFERRED_COMMAND_MESSAGE_CONDITION)}
               ) ORDER BY created_at ASC, message_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeMessagePayload, threadId)));
-            const conversation = yield* sql<{ present: number }>`
+            const [turnContext] = yield* sql<{
+              present: number;
+              projectNotionPageUrl: string | null;
+            }>`
               SELECT EXISTS(
                 SELECT 1 FROM orchestration_v2_projection_messages
                 WHERE thread_id = ${threadId} AND role = 'user'
                     AND (lower(trim(json_extract(payload_json, '$.text'), ${JAVASCRIPT_TRIM_WHITESPACE})) <> '/compact'
                       OR json_array_length(payload_json, '$.attachments') > 0)
-              ) AS present
+              ) AS present, (
+                SELECT notion_page_url FROM projection_projects
+                WHERE project_id = ${thread.projectId} AND deleted_at IS NULL
+              ) AS "projectNotionPageUrl"
             `;
             return {
+              ...(turnContext?.projectNotionPageUrl == null
+                ? {}
+                : { projectNotionPageUrl: turnContext.projectNotionPageUrl }),
               hasConversation:
-                conversation[0]?.present === 1 ||
+                turnContext?.present === 1 ||
                 inheritsForkConversation({ thread, contextTransfers, contextHandoffs }),
               thread,
               runs,

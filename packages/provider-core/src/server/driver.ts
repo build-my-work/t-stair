@@ -8,6 +8,7 @@ import type {
   ProviderDriverKind,
   ResolvedProviderInstanceEnvironment,
   ProviderInstanceId,
+  ProviderNotionMcpServer,
   ProviderRuntimeModeLimit,
   ServerProvider,
   ServerProviderWorkspaceSnapshot,
@@ -41,6 +42,13 @@ export type ProviderWorkspaceSnapshot = ServerProvider &
     readonly workspaceModelsPending?: boolean;
   };
 
+export interface ProviderNotionMcpConnection {
+  readonly call: (
+    tool: "notion-fetch" | "notion-create-pages" | "notion-update-page",
+    args: Schema.Json,
+  ) => Effect.Effect<ProviderAdapter.ProviderAdapterV2McpCallToolResult, ProviderDriverError>;
+}
+
 export interface ProviderInstance {
   readonly instanceId: ProviderInstanceId;
   readonly driverKind: ProviderDriverKind;
@@ -68,6 +76,15 @@ export interface ProviderInstance {
   readonly invalidateCaches?: Effect.Effect<void>;
   /** Moves a long-lived service onto a newly updated binary before its version is read back. */
   readonly afterUpdate?: Effect.Effect<void, ProviderDriverError>;
+  readonly listNotionMcpServers?: () => Effect.Effect<
+    ReadonlyArray<ProviderNotionMcpServer>,
+    ProviderDriverError
+  >;
+  readonly openNotionMcp?: () => Effect.Effect<
+    ProviderNotionMcpConnection | null,
+    ProviderDriverError,
+    Scope.Scope
+  >;
   readonly consumeResetCredit?: (
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;

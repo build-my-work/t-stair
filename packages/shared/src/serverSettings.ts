@@ -409,11 +409,29 @@ export function applyServerSettingsPatch(
     usageModelAliases: usageModelAliasesPatch,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
+    setProjectNotionNoteDefault,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
     projectAutoPullOverrides: _legacyAutoPull,
     projectScriptOverrides: _legacyScripts,
     ...patchForMerge
   } = patch;
+  const projectOverrides =
+    projectSettingsOverridesPatch === undefined
+      ? current.projectSettingsOverrides
+      : mergeProjectSettingsOverridesPatch(
+          current.projectSettingsOverrides,
+          projectSettingsOverridesPatch,
+        );
+  const updatedProjectOverrides =
+    setProjectNotionNoteDefault === undefined
+      ? projectOverrides
+      : {
+          ...projectOverrides,
+          [setProjectNotionNoteDefault.projectId]: {
+            ...projectOverrides[setProjectNotionNoteDefault.projectId],
+            notionNoteDefault: setProjectNotionNoteDefault.note,
+          },
+        };
   const currentBackgroundActivity = normalizeServerBackgroundActivitySettings(current);
   const backgroundActivityPatch =
     backgroundActivityProfile !== undefined
@@ -588,15 +606,12 @@ export function applyServerSettingsPatch(
           },
         }
       : {}),
-    ...(projectSettingsOverridesPatch !== undefined
+    ...(projectSettingsOverridesPatch !== undefined || setProjectNotionNoteDefault !== undefined
       ? {
           projectSettingsOverrides: Object.fromEntries(
-            Object.entries(
-              mergeProjectSettingsOverridesPatch(
-                current.projectSettingsOverrides,
-                projectSettingsOverridesPatch,
-              ),
-            ).filter(([, entry]) => Object.keys(entry).length > 0),
+            Object.entries(updatedProjectOverrides).filter(
+              ([, entry]) => Object.keys(entry).length > 0,
+            ),
           ),
         }
       : {}),

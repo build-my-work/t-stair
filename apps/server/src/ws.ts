@@ -130,6 +130,7 @@ import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
+import * as NotionMcp from "./mcpApps/NotionMcp.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
@@ -232,6 +233,7 @@ import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as MindmapFiles from "./project/MindmapFiles.ts";
 import * as ProjectNotes from "./project/ProjectNotes.ts";
+import * as ProjectNotionNotes from "./project/ProjectNotionNotes.ts";
 import * as ReaderState from "./project/ReaderState.ts";
 import { readWorkflowScript } from "./orchestration-v2/workflowScriptQuery.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
@@ -1498,6 +1500,7 @@ export const layerWsRpc = (
       const providerSessionsV2 = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const mcpAppRequests = yield* McpAppRequests.McpAppRequests;
       const mcpSignIn = yield* McpSignIn.McpSignIn;
+      const notionMcp = yield* NotionMcp.NotionMcp;
       const analytics = yield* AnalyticsService.AnalyticsService;
       const originProps = clientAnalyticsProps;
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
@@ -1617,6 +1620,7 @@ export const layerWsRpc = (
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
       const mindmapFiles = yield* MindmapFiles.MindmapFiles;
       const projectNotes = yield* ProjectNotes.ProjectNotes;
+      const projectNotionNotes = yield* ProjectNotionNotes.ProjectNotionNotes;
       const readerState = yield* ReaderState.ReaderState;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
@@ -2725,6 +2729,8 @@ export const layerWsRpc = (
         [WS_METHODS.mcpAppsReadResource]: (input) => mcpAppRequests.readResource(input),
         [WS_METHODS.providerMcpSignInStart]: (input) => mcpSignIn.start(input),
         [WS_METHODS.providerMcpSignInComplete]: (input) => mcpSignIn.complete(input),
+        [WS_METHODS.providerNotionMcpList]: (input) => notionMcp.list(input),
+        [WS_METHODS.providerNotionMcpCheckPage]: (input) => notionMcp.checkPage(input),
         [WS_METHODS.providerUploadFeedback]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(
@@ -3207,6 +3213,8 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.projectsCreateMindmap]: (input) => mindmapFiles.createEmpty(input),
         [WS_METHODS.projectsAppendNote]: (input) => projectNotes.append(input),
+        [WS_METHODS.projectsNotionChildren]: (input) => projectNotionNotes.children(input),
+        [WS_METHODS.projectsSaveNotionNote]: (input) => projectNotionNotes.save(input),
         [WS_METHODS.projectsReadBook]: (input) => readerState.read(input),
         [WS_METHODS.projectsUpdateBook]: (input) => readerState.update(input),
         [WS_METHODS.projectsMutate]: (mutation) =>

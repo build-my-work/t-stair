@@ -43,6 +43,7 @@ To switch accounts mid-thread, pick another compatible Codex instance sharing th
 - **Async questions**: Codex can ask a question while continuing to work; answer in the question panel (steers the active turn or starts a new one) or dismiss it without sending.
 - **App access approvals**: Respond to external app access requests directly in chat (one-time, session, or permanent depending on the tool).
 - **MCP OAuth sign-in**: Click **Sign in** on the thread notice, approve in your browser, and paste the final redirect URL into **Finish sign-in** (requires provider management permission).
+- **Notion MCP**: Check the connection under your Codex instance in **Settings → Providers**. In a Notion project chat, use **Check Notion page** to sign in or verify that a specific server can read the linked page. Browser access uses its own Notion login. If a hosted connector uses a different workspace, use a separate manual Codex instance with `--disable apps` in its **Launch arguments** and the official Notion MCP server registered in its Codex profile.
 - **Daybreak**: Models with cyber access programs show a **Cyber Access** option (`Standard` or `Daybreak`, initialized from `daybreak = true` in `config.toml`).
 - **Usage limits**: Limit stops display the exhausted window, reset time, and (on workspace plans) whether credits or spend limits need adjustment.
 - **Feedback to OpenAI**: Send `/feedback <description>` in an existing Codex thread to upload conversation and Codex logs to OpenAI.

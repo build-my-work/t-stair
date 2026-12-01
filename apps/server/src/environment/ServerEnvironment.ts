@@ -237,6 +237,8 @@ export const make = Effect.gen(function* () {
       inlineMessageContext: true,
       projectMindmaps: true,
       projectNotes: true,
+      projectNotionNotes: true,
+      notionProjects: true,
       requiredWorktreeBootstrap: true,
       threadSettlement: true,
       threadAutoSettlement: true,

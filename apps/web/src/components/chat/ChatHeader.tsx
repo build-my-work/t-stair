@@ -1,6 +1,7 @@
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
+  type ProviderThreadId,
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -45,6 +46,7 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { NotionMcpPageCheck } from "./NotionMcpPageCheck";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -53,6 +55,7 @@ interface ChatHeaderProps {
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
+  notionProviderThreadId?: ProviderThreadId | null | undefined;
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
@@ -78,6 +81,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
+  notionProviderThreadId,
   parentThreadLink,
   onOpenThread,
   rightPanelOpen,
@@ -409,6 +413,19 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {activeProject?.notionPageUrl !== undefined && notionProviderThreadId !== undefined ? (
+        <NotionMcpPageCheck
+          key={JSON.stringify([
+            activeThreadEnvironmentId,
+            activeThreadId,
+            notionProviderThreadId,
+            activeProject.notionPageUrl,
+          ])}
+          environmentId={activeThreadEnvironmentId}
+          threadId={activeThreadId}
+          providerThreadId={notionProviderThreadId}
+        />
+      ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

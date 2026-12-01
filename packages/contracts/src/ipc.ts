@@ -1040,6 +1040,18 @@ export const DesktopPreviewSetColorSchemeInputSchema = Schema.Struct({
   colorScheme: DesktopPreviewColorSchemeSchema,
 });
 
+export const DesktopPreviewNoteTarget = Schema.NullOr(
+  Schema.Struct({
+    kind: Schema.Literals(["file", "notion"]),
+    defaultTitle: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+  }),
+);
+export type DesktopPreviewNoteTarget = typeof DesktopPreviewNoteTarget.Type;
+export const DesktopPreviewSetNoteTargetInputSchema = Schema.Struct({
+  tabId: Schema.String,
+  target: DesktopPreviewNoteTarget,
+});
+
 export const DesktopPreviewSetZoomFactorInputSchema = Schema.Struct({
   tabId: DesktopPreviewTabIdSchema,
   zoomFactor: Schema.Number.check(Schema.isGreaterThan(0)),
@@ -1350,6 +1362,7 @@ export interface DesktopPreviewBridge {
   setZoomFactor: (tabId: string, zoomFactor: number) => Promise<void>;
   hardReload: (tabId: string) => Promise<void>;
   setColorScheme: (tabId: string, colorScheme: DesktopPreviewColorScheme) => Promise<void>;
+  setNoteTarget: (tabId: string, target: DesktopPreviewNoteTarget) => Promise<void>;
   setAudioMuted: (tabId: string, audioMuted: boolean) => Promise<void>;
   findInPage: (
     tabId: string,

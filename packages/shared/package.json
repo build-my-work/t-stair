@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./stairMindmapLink": {
+      "types": "./src/stairMindmapLink.ts",
+      "import": "./src/stairMindmapLink.ts"
+    },
     "./webTextFragments": {
       "types": "./src/webTextFragments.ts",
       "import": "./src/webTextFragments.ts"

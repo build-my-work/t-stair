@@ -15,6 +15,7 @@ import { usePreviewBridge } from "~/components/preview/usePreviewBridge";
 import { useClientSettingsHydrated } from "~/hooks/useSettings";
 import { useViewportSize } from "~/hooks/useViewportSize";
 import { cn, isMacPlatform } from "~/lib/utils";
+import { useStairNoteOptions } from "~/stair/noteOptions";
 
 import { resolveBrowserSurfacePanelRect, useBrowserSurfaceStore } from "./browserSurfaceStore";
 import { useActiveBrowserRecordingTabIds } from "./browserRecording";
@@ -84,6 +85,9 @@ export function HostedBrowserWebview(props: {
   } = props;
   const clientSettingsHydrated = useClientSettingsHydrated();
   const config = usePreviewWebviewConfig(threadRef.environmentId, profileId);
+  const noteOptions = useStairNoteOptions(threadRef);
+  const noteKind = noteOptions?.kind;
+  const noteTitle = noteOptions?.kind === "notion" ? noteOptions.defaultNote?.title : undefined;
   const [initialSrc] = useState(() => initialUrl ?? "about:blank");
   const tabLeaseRef = useRef<AcquiredDesktopTab | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -127,6 +131,20 @@ export function HostedBrowserWebview(props: {
       lease.release();
     };
   }, [clientSettingsHydrated, runtimeTabId, serverDriven, tabId, threadRef.threadId]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the native selection menu reads the owning project's current note destination
+  useEffect(() => {
+    const bridge = window.desktopBridge?.preview;
+    if (!bridge || !clientSettingsHydrated) return;
+    withDesktopTab(runtimeTabId, () =>
+      bridge.setNoteTarget(
+        runtimeTabId,
+        noteKind === undefined
+          ? null
+          : { kind: noteKind, ...(noteTitle === undefined ? {} : { defaultTitle: noteTitle }) },
+      ),
+    );
+  }, [clientSettingsHydrated, runtimeTabId, noteKind, noteTitle]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies the server color scheme to the desktop preview tab through the desktop bridge
   useEffect(() => {

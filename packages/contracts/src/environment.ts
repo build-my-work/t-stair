@@ -170,6 +170,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   projectMindmaps: Schema.optionalKey(Schema.Boolean),
   /** Server supports appending quoted selections to project notes. */
   projectNotes: Schema.optionalKey(Schema.Boolean),
+  projectNotionNotes: Schema.optionalKey(Schema.Boolean),
+  notionProjects: Schema.optionalKey(Schema.Boolean),
   /** Server answers projects.listIgnoredFiles. */
   ignoredFileListing: Schema.optionalKey(Schema.Boolean),
   /** projects.listIgnoredFiles honors `query`. Older servers ignore it. */

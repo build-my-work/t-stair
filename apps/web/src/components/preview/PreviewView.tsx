@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
+import { useRouter } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { DesktopPreviewAnnotationVoiceConfig } from "@t3tools/contracts";
@@ -27,6 +28,7 @@ import {
   previewPdfAssetUrl,
   resolveSearchUrlTemplate,
 } from "@t3tools/shared/preview";
+import { isStairMindmapUrl } from "@t3tools/shared/stairMindmapLink";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -114,6 +116,8 @@ import {
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { observeResize } from "~/lib/observeResize";
 import { readSelectionProject, requestSelection } from "~/stair/selection";
+import { stairNoteMenu, useStairNoteOptions } from "~/stair/noteOptions";
+import { createOpenMindmapLink } from "~/stair/mindmapLink";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 interface Props {
@@ -189,6 +193,7 @@ export function PreviewView({
   onSendAnnotation,
 }: Props) {
   const gt = useGT();
+  const router = useRouter();
   const messages = useMessages();
   const urlInputRef = useRef<HTMLInputElement | null>(null);
   const [find, setFind] = useState<{ tabId: string; requestId: number } | null>(null);
@@ -213,6 +218,7 @@ export function PreviewView({
   const addImage = useComposerDraftStore((store) => store.addImage);
   const environmentHttpBaseUrl = useEnvironmentHttpBaseUrl(threadRef.environmentId);
   const open = useAtomCommand(previewEnvironment.open);
+  const noteOptions = useStairNoteOptions(threadRef);
   const closePreview = useAtomCommand(previewEnvironment.close, "preview close");
   const environmentLabel = useEnvironment(threadRef.environmentId)?.label ?? null;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -263,6 +269,22 @@ export function PreviewView({
   const url = navStatus._tag === "Idle" ? "" : navStatus.url;
   const loading = desktopOverlay?.loading ?? navStatus._tag === "Loading";
   const canGoBack = desktopOverlay?.canGoBack ?? snapshot?.canGoBack ?? false;
+  const linkHandled = useRef<string | null>(null);
+  const followMindmapLink = useEffectEvent((link: string) => {
+    if (canGoBack) serverSurfaceRef.current?.history(-1);
+    void createOpenMindmapLink(router)(threadRef, link);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- streamed browser navigation reports links via the server's preview snapshot
+  useEffect(() => {
+    if (!isServerTab || !isStairMindmapUrl(url)) {
+      linkHandled.current = null;
+      return;
+    }
+    // Chromium's initial request URL omits the fragment with the file locator.
+    if (!visible || !url.includes("#") || linkHandled.current === url) return;
+    linkHandled.current = url;
+    followMindmapLink(url);
+  }, [isServerTab, url, visible]);
   const canGoForward = desktopOverlay?.canGoForward ?? snapshot?.canGoForward ?? false;
   const refreshDisabled = navStatus._tag === "Idle";
   const isUnreachable = navStatus._tag === "LoadFailed";
@@ -1154,8 +1176,16 @@ export function PreviewView({
                 }
                 onPopup={(popupTabId) => showPreviewPopup(threadRef, popupTabId, "panel")}
                 readQuotationProject={() => readSelectionProject(threadRef)?.id ?? null}
+                noteMenu={stairNoteMenu(noteOptions, messages)}
                 onQuotation={(selection, action, requestId) =>
-                  requestSelection(threadRef, selection.source, selection.text, action, requestId)
+                  requestSelection(
+                    router,
+                    threadRef,
+                    selection.source,
+                    selection.text,
+                    action,
+                    requestId,
+                  )
                 }
                 // Stays connected under the empty state so a URL picked there reaches the page.
                 className="absolute inset-0 h-full w-full"

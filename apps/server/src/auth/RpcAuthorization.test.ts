@@ -212,6 +212,62 @@ describe("RPC scope middleware", () => {
       expect(handled).toEqual(["notes.md", "board.drawnix"]);
     }),
   );
+
+  it.effect("requires settings permission only when saving a default Notion note", () =>
+    Effect.gen(function* () {
+      const method = WS_METHODS.projectsSaveNotionNote;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+        ),
+      );
+      const page = {
+        id: "11111111111111111111111111111111",
+        title: "Notes",
+        url: "https://www.notion.so/11111111111111111111111111111111",
+      };
+      const handled: boolean[] = [];
+      const handler = group.toLayerHandler(method, ({ makeDefault }) =>
+        Effect.sync(() => {
+          handled.push(makeDefault);
+          return { page, defaultSaved: makeDefault };
+        }),
+      );
+      const clientWith = (...scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
+        );
+      const projectId = ProjectId.make("project");
+      const input = {
+        projectId,
+        rootPageId: "22222222222222222222222222222222",
+        path: [page.id],
+        quote: {
+          environmentId: EnvironmentId.make("environment"),
+          projectId,
+          threadId: ThreadId.make("thread"),
+          text: "Reading selection",
+          source: { kind: "web" as const, url: "https://example.com/reading", title: "Reading" },
+        },
+      };
+      const provider = yield* clientWith(AuthProvidersManageScope);
+      expect(yield* provider[method]({ ...input, makeDefault: false })).toEqual({
+        page,
+        defaultSaved: false,
+      });
+      expect(
+        yield* provider[method]({ ...input, makeDefault: true }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      expect(handled).toEqual([false]);
+
+      const editor = yield* clientWith(AuthProvidersManageScope, AuthSettingsWriteScope);
+      expect(yield* editor[method]({ ...input, makeDefault: true })).toEqual({
+        page,
+        defaultSaved: true,
+      });
+      expect(handled).toEqual([false, true]);
+    }),
+  );
 });
 
 it.effect("allows issue reads but requires a source-control grant before commenting", () =>

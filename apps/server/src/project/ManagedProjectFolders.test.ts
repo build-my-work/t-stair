@@ -475,6 +475,38 @@ it.effect("starts a named project as a committed repository, and suffixes a take
   ),
 );
 
+it.effect("creates a Notion project with a separate working folder and a persistent page", () =>
+  withScratch(() =>
+    Effect.gen(function* () {
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const projects = yield* ProjectService.ProjectService;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const notionPageUrl = "https://www.notion.so/Reading-0123456789abcdef0123456789abcdef";
+
+      const created = yield* folders.createNamedProject({ name: "Reading", notionPageUrl });
+      const project = Option.getOrThrow(yield* projects.getById(created.projectId));
+      assert.equal(project.notionPageUrl, notionPageUrl);
+      assert.equal(project.workspaceRoot, created.workspaceRoot);
+      assert.deepEqual(yield* fileSystem.readDirectory(project.workspaceRoot), []);
+
+      const anotherPage = "https://www.notion.so/Archive-1123456789abcdef0123456789abcdef";
+      const changed = yield* projects.update({
+        commandId: CommandId.make("change-notion-page"),
+        projectId: project.id,
+        notionPageUrl: anotherPage,
+      });
+      assert.equal(changed.notionPageUrl, anotherPage);
+      const unlinked = yield* projects.update({
+        commandId: CommandId.make("unlink-notion-page"),
+        projectId: project.id,
+        notionPageUrl: null,
+      });
+      assert.isUndefined(unlinked.notionPageUrl);
+      assert.equal(unlinked.workspaceRoot, created.workspaceRoot);
+    }),
+  ),
+);
+
 it.effect("gives concurrent named projects with the same name distinct folders", () =>
   withScratch(() =>
     withGitEnv(

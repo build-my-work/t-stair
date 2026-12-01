@@ -51,7 +51,7 @@ import { m } from "~/i18n/messages";
 import { cn, randomUUID } from "~/lib/utils";
 import { ensureLocalApi } from "~/localApi";
 import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/previewStream";
-import { projectNoteAppendAllowedAtom } from "~/state/projects";
+import type { stairNoteMenu } from "~/stair/noteOptions";
 import { serverEnvironment } from "~/state/server";
 import { observeResize } from "~/lib/observeResize";
 
@@ -168,6 +168,7 @@ export function ServerBrowserSurface(props: {
   readonly onControl?: (control: PreviewStreamControl | null) => void;
   readonly onPopup?: (tabId: string) => void;
   readonly readQuotationProject?: () => ProjectId | null;
+  readonly noteMenu?: ReturnType<typeof stairNoteMenu>;
   readonly onQuotation?: (
     selection: StairWebSelection,
     action: StairQuoteAction,
@@ -191,6 +192,7 @@ export function ServerBrowserSurface(props: {
     onPopup,
     onQuotation,
     readQuotationProject,
+    noteMenu,
     className,
     pdfUrl = null,
     ref,
@@ -201,7 +203,6 @@ export function ServerBrowserSurface(props: {
     serverEnvironment.configValueAtom(onQuotation ? environmentId : null),
   );
   const supportsQuotation = config?.environment.capabilities.serverBrowserQuotations === true;
-  const canAppend = useAtomValue(projectNoteAppendAllowedAtom(environmentId));
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const keySentRef = useRef(false);
@@ -273,12 +274,7 @@ export function ServerBrowserSurface(props: {
     const action = await ensureLocalApi().contextMenu.show<StairQuoteAction>(
       [
         { id: "chat", label: gt("Add Chat") },
-        ...(canAppend
-          ? [
-              { id: "note" as const, label: gt("Add Note") },
-              { id: "choose-note" as const, label: gt("Choose note file…") },
-            ]
-          : []),
+        ...(noteMenu ?? []),
         { id: "choose-chat", label: gt("Add to another chat…") },
         { id: "new-chat", label: gt("New Chat") },
       ],

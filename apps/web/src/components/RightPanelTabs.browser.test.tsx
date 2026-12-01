@@ -208,6 +208,46 @@ function panel(activeSurface: RightPanelSurface) {
   return <RightPanelTabs {...props} />;
 }
 
+it.each([
+  { workspaceFilesAtProjectRoot: true, projectRoot: false, offersLink: true },
+  { workspaceFilesAtProjectRoot: false, projectRoot: true, offersLink: true },
+  { workspaceFilesAtProjectRoot: false, projectRoot: false, offersLink: false },
+])("only offers a mind map link for the project root (%j)", async (input) => {
+  const mindmap: RightPanelSurface = {
+    kind: "file",
+    id: input.projectRoot
+      ? "project-file:mindmaps/chapter.drawnix"
+      : "file:mindmaps/chapter.drawnix",
+    relativePath: "mindmaps/chapter.drawnix",
+    revealLine: null,
+    revealRequestId: 0,
+    ...(input.projectRoot ? { projectRoot: true } : {}),
+  };
+  const onCopyMindmapLink = vi.fn();
+  await using screen = await render(
+    <RightPanelTabs
+      {...(panel(mindmap).props as RightPanelTabsProps)}
+      surfaces={[mindmap]}
+      workspaceFilesAtProjectRoot={input.workspaceFilesAtProjectRoot}
+      onCopyMindmapLink={onCopyMindmapLink}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "chapter.drawnix" }), {
+    button: "right",
+  });
+  await expect.element(page.getByRole("menuitem", { name: "Copy path" })).toBeVisible();
+  const copyLink = page.getByRole("menuitem", { name: "Copy mind map link" });
+  if (input.offersLink) {
+    await userEvent.click(copyLink);
+    expect(onCopyMindmapLink).toHaveBeenCalledExactlyOnceWith(mindmap.relativePath);
+  } else {
+    expect(copyLink.query()).toBeNull();
+    expect(onCopyMindmapLink).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+  }
+});
+
 it("drags a Shift-clicked range and closes it from a selected tab's menu", async () => {
   const files: RightPanelSurface = { id: "files", kind: "files" };
   const linkedItems: RightPanelSurface = { id: "pull-requests", kind: "pull-requests" };

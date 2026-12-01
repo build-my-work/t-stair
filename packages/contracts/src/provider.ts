@@ -9,6 +9,7 @@ import {
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderInteractionMode } from "./providerPolicy.ts";
 import { SignInUrl } from "./providerSetup.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const ProviderSendTurnInput = Schema.Struct({
   threadId: ThreadId,
@@ -79,6 +80,52 @@ export class ProviderMcpSignInError extends Schema.TaggedError<ProviderMcpSignIn
 ) {
   override get message(): string {
     return this.detail;
+  }
+}
+
+export const NOTION_MCP_URL = "https://mcp.notion.com/mcp";
+
+export const ProviderNotionMcpServer = Schema.Struct({
+  server: McpServerName,
+  status: Schema.Literals(["authorized", "sign-in-required", "unavailable"]),
+});
+export type ProviderNotionMcpServer = typeof ProviderNotionMcpServer.Type;
+
+export const ProviderNotionMcpListInput = Schema.Union([
+  Schema.Struct({ instanceId: ProviderInstanceId }),
+  Schema.Struct({ threadId: ThreadId, providerThreadId: ProviderThreadId }),
+]);
+export type ProviderNotionMcpListInput = typeof ProviderNotionMcpListInput.Type;
+
+export const ProviderNotionMcpListResult = Schema.Array(ProviderNotionMcpServer);
+export const ProviderNotionMcpCheckPageInput = Schema.Struct(ProviderMcpSignInStartInput.fields);
+export const ProviderNotionMcpCheckPageResult = Schema.Struct({ readable: Schema.Boolean });
+
+const notionMcpErrorMessages = {
+  "instance-unavailable": "This provider instance is unavailable.",
+  unsupported: "This provider does not support checking Notion MCP access.",
+  "thread-unavailable": "Send a message with Codex in this chat before checking Notion access.",
+  "page-unavailable": "This project has no Notion page linked.",
+  "server-unavailable":
+    "The selected Notion MCP server is unavailable. Refresh the connection list.",
+  "request-failed": "Could not reach Notion MCP through this provider.",
+};
+
+export class ProviderNotionMcpError extends Schema.TaggedError<ProviderNotionMcpError>()(
+  "ProviderNotionMcpError",
+  {
+    reason: Schema.Literals([
+      "instance-unavailable",
+      "unsupported",
+      "thread-unavailable",
+      "page-unavailable",
+      "server-unavailable",
+      "request-failed",
+    ]),
+  },
+) {
+  override get message(): string {
+    return notionMcpErrorMessages[this.reason];
   }
 }
 

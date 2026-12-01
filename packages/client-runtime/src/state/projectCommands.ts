@@ -296,6 +296,14 @@ export function createProjectEnvironmentAtoms<R, E>(
       label: "environment-data:projects:append-note",
       tag: WS_METHODS.projectsAppendNote,
     }),
+    notionChildren: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:notion-children",
+      tag: WS_METHODS.projectsNotionChildren,
+    }),
+    saveNotionNote: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:save-notion-note",
+      tag: WS_METHODS.projectsSaveNotionNote,
+    }),
     createMindmap: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:create-mindmap",
       tag: WS_METHODS.projectsCreateMindmap,

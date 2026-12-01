@@ -24,7 +24,9 @@ function errorMessage(error: unknown): string {
     : m(msg("An error occurred."));
 }
 
-export function useNewProject(openProject: (projectRef: ScopedProjectRef) => Promise<void>) {
+export function useNewProject(
+  openProject: (projectRef: ScopedProjectRef, notionPageUrl?: string) => Promise<void>,
+) {
   const createNew = useAtomCommand(projectEnvironment.createNew, { reportFailure: false });
   const publishRepository = useAtomCommand(sourceControlEnvironment.publishRepository, {
     reportFailure: false,
@@ -74,11 +76,15 @@ export function useNewProject(openProject: (projectRef: ScopedProjectRef) => Pro
   return async (input: {
     readonly environmentId: EnvironmentId;
     readonly name: string;
+    readonly notionPageUrl?: string;
     readonly publishTo: NewProjectPublishTarget | null;
   }): Promise<boolean> => {
     const result = await createNew({
       environmentId: input.environmentId,
-      input: { name: input.name },
+      input: {
+        name: input.name,
+        ...(input.notionPageUrl === undefined ? {} : { notionPageUrl: input.notionPageUrl }),
+      },
     });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
@@ -139,7 +145,7 @@ export function useNewProject(openProject: (projectRef: ScopedProjectRef) => Pro
       return null;
     });
     if (project === null) return true;
-    await openProject(projectRef).catch((error: unknown) => {
+    await openProject(projectRef, project.notionPageUrl).catch((error: unknown) => {
       toastManager.add(
         stackedThreadToast({
           type: "error",

@@ -23,24 +23,24 @@ function quoteSource(source: StairQuote["source"]): string {
   }
 }
 
+export function noteQuoteMarkdown(quote: StairQuote, newline = "\n"): string {
+  const excerpt = quote.text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => `> ${escapeMarkdown(line)}`);
+  return [...excerpt, ">", `> ${quoteSource(quote.source)}`].join(newline);
+}
+
 export function appendNoteMarkdown(contents: string, quote: StairQuote, requestId: string): string {
   const marker = `<!-- stair-note:${requestId} -->`;
   const lines = contents.split(/\r?\n/);
   if (lines.includes(marker)) return contents;
   const newline = contents.includes("\r\n") ? "\r\n" : "\n";
-  const excerpt = quote.text
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    .map((line) => `> ${escapeMarkdown(line)}`);
   const separator =
     contents && !contents.endsWith(newline + newline)
       ? contents.endsWith(newline)
         ? newline
         : newline + newline
       : "";
-  return (
-    contents +
-    separator +
-    [...excerpt, ">", `> ${quoteSource(quote.source)}`, "", marker, ""].join(newline)
-  );
+  return contents + separator + [noteQuoteMarkdown(quote, newline), "", marker, ""].join(newline);
 }

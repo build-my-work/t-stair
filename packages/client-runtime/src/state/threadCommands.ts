@@ -530,6 +530,14 @@ export function createThreadEnvironmentAtoms<R, E>(
       onSuccess: ({ environmentId, input }, registry, result) =>
         Effect.sync(() => markMcpSignedIn(registry, environmentId, input, result.signedInAt)),
     }),
+    listNotionMcpServers: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commands:provider:list-notion-mcp-servers",
+      tag: WS_METHODS.providerNotionMcpList,
+    }),
+    checkNotionMcpPage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commands:thread:check-notion-mcp-page",
+      tag: WS_METHODS.providerNotionMcpCheckPage,
+    }),
   };
   const commands = {
     ...sent,

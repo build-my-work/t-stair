@@ -15,6 +15,7 @@ import {
   DesktopPreviewSetShownInputSchema,
   DesktopPreviewSetCaptureDrawnInputSchema,
   DesktopPreviewSetColorSchemeInputSchema,
+  DesktopPreviewSetNoteTargetInputSchema,
   DesktopPreviewSetZoomFactorInputSchema,
   BrowserImportResult,
   BrowserImportSource,
@@ -225,6 +226,15 @@ const setColorScheme = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.preview.setColorScheme")(function* ({ tabId, colorScheme }) {
     const manager = yield* PreviewManager.PreviewManager;
     yield* manager.setColorScheme(tabId, colorScheme);
+  }),
+});
+const setNoteTarget = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_SET_NOTE_TARGET_CHANNEL,
+  payload: DesktopPreviewSetNoteTargetInputSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.setNoteTarget")(function* ({ tabId, target }) {
+    const manager = yield* PreviewManager.PreviewManager;
+    yield* manager.setNoteTarget(tabId, target);
   }),
 });
 const setAudioMuted = DesktopIpc.makeIpcMethod({
@@ -563,6 +573,7 @@ export const methods = [
   findInPage,
   stopFindInPage,
   setColorScheme,
+  setNoteTarget,
   setZoomFactor,
   setAudioMuted,
   setShown,

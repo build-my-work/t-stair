@@ -1,33 +1,32 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react";
 import { EllipsisIcon } from "lucide-react";
 import type { Ref } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
-import { projectNoteAppendAllowedAtom } from "~/state/projects";
+import { stairNoteMenu, useStairNoteOptions } from "./noteOptions";
 import type { QuoteAction } from "./selection";
 
 export function QuoteActions({
-  environmentId,
+  thread,
   onAction,
   menuPopupRef,
 }: {
-  environmentId: EnvironmentId;
+  thread: ScopedThreadRef;
   onAction: (action: QuoteAction) => void;
   menuPopupRef?: Ref<HTMLDivElement>;
 }) {
   const gt = useGT();
-  const canAppend = useAtomValue(projectNoteAppendAllowedAtom(environmentId));
+  const [note, ...noteDestinations] = stairNoteMenu(useStairNoteOptions(thread), useMessages());
   return (
     <>
       <Button size="sm" variant="ghost" onClick={() => onAction("chat")}>
         <T>Add Chat</T>
       </Button>
-      {canAppend ? (
+      {note ? (
         <Button size="sm" variant="ghost" onClick={() => onAction("note")}>
-          <T>Add Note</T>
+          {note.label}
         </Button>
       ) : null}
       <Menu>
@@ -45,11 +44,11 @@ export function QuoteActions({
           <MenuItem onClick={() => onAction("new-chat")}>
             <T>New Chat</T>
           </MenuItem>
-          {canAppend ? (
-            <MenuItem onClick={() => onAction("choose-note")}>
-              <T>Choose note file…</T>
+          {noteDestinations.map((item) => (
+            <MenuItem key={item.id} onClick={() => onAction(item.id)}>
+              {item.label}
             </MenuItem>
-          ) : null}
+          ))}
         </MenuPopup>
       </Menu>
     </>
