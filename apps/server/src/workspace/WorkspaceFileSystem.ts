@@ -14,7 +14,7 @@ import type {
   ProjectWriteFileResult,
   ProjectAppendNoteInput,
 } from "@t3tools/contracts";
-import { ProjectAppendNoteError } from "@t3tools/contracts";
+import { DRAWNIX_MAX_FILE_BYTES, ProjectAppendNoteError } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -39,6 +39,10 @@ import { mergeDrawnix } from "./mergeDrawnix.ts";
 import { appendNoteMarkdown } from "./stairNoteMarkdown.ts";
 
 const PROJECT_READ_FILE_MAX_BYTES = 1024 * 1024;
+
+const isDrawnixPath = (filePath: string) => /\.drawnix$/i.test(filePath);
+const exceedsDrawnixSize = (contents: string) =>
+  Buffer.byteLength(contents, "utf8") > DRAWNIX_MAX_FILE_BYTES;
 
 // NTFS reaches .git through trailing dots/spaces, stream suffixes and GIT~1; compare uppercased names.
 const isGitMetadataName = (segment: string) => {
@@ -137,6 +141,14 @@ class WorkspaceFileTooLargeError extends Schema.TaggedError<WorkspaceFileTooLarg
   override get message(): string {
     return `Workspace file '${this.relativePath}' exceeds the ${this.maxBytes}-byte preview limit.`;
   }
+}
+
+function drawnixFileTooLarge(relativePath: string, resolvedPath: string) {
+  return new WorkspaceFileTooLargeError({
+    relativePath,
+    resolvedPath,
+    maxBytes: DRAWNIX_MAX_FILE_BYTES,
+  });
 }
 
 export const WorkspaceFileSystemError = Schema.Union([
@@ -533,7 +545,20 @@ export const make = Effect.gen(function* () {
             });
           }
 
-          const bytesToRead = Math.min(stat.size, PROJECT_READ_FILE_MAX_BYTES);
+          const readDrawnixDocument =
+            input.includeRevision === true && isDrawnixPath(target.relativePath);
+          if (readDrawnixDocument && stat.size > DRAWNIX_MAX_FILE_BYTES) {
+            return {
+              relativePath: target.relativePath,
+              contents: "",
+              byteLength: stat.size,
+              truncated: true,
+            };
+          }
+          const readLimit = readDrawnixDocument
+            ? DRAWNIX_MAX_FILE_BYTES
+            : PROJECT_READ_FILE_MAX_BYTES;
+          const bytesToRead = Math.min(stat.size, readLimit);
           const buffer = Buffer.alloc(bytesToRead);
           let offset = 0;
           while (offset < bytesToRead) {
@@ -553,7 +578,7 @@ export const make = Effect.gen(function* () {
             offset += bytesRead;
           }
           const fileBytes = buffer.subarray(0, offset);
-          const truncated = stat.size > PROJECT_READ_FILE_MAX_BYTES;
+          const truncated = stat.size > readLimit;
           const binaryFileError = () =>
             new WorkspaceBinaryFileError({
               workspaceRoot: input.cwd,
@@ -735,14 +760,10 @@ export const make = Effect.gen(function* () {
     const contents =
       hasBom && !input.contents.startsWith(UTF8_BOM) ? UTF8_BOM + input.contents : input.contents;
     if (
-      (/\.drawnix$/i.test(target.relativePath) || /\.drawnix$/i.test(realTargetPath)) &&
-      Buffer.byteLength(contents, "utf8") > PROJECT_READ_FILE_MAX_BYTES
+      (isDrawnixPath(target.relativePath) || isDrawnixPath(realTargetPath)) &&
+      exceedsDrawnixSize(contents)
     ) {
-      return yield* new WorkspaceFileTooLargeError({
-        relativePath: target.relativePath,
-        resolvedPath: realTargetPath,
-        maxBytes: PROJECT_READ_FILE_MAX_BYTES,
-      });
+      return yield* drawnixFileTooLarge(target.relativePath, realTargetPath);
     }
 
     yield* fileSystem.makeDirectory(path.dirname(realTargetPath), { recursive: true }).pipe(
@@ -880,7 +901,7 @@ export const make = Effect.gen(function* () {
   )(function* (input) {
     yield* knownWorkspaces.assertContains(input.cwd);
     const target = yield* resolveWriteTarget(input);
-    const isDrawnix = /\.drawnix$/i.test(target.realTargetPath);
+    const isDrawnix = isDrawnixPath(target.realTargetPath);
     return yield* writeLocks.withLock(
       target.realTargetPath,
       Effect.gen(function* () {
@@ -891,22 +912,22 @@ export const make = Effect.gen(function* () {
           const conflict = new WorkspaceFileRevisionConflict({ relativePath: target.relativePath });
           if (
             !isDrawnix ||
-            !/\.drawnix$/i.test(input.relativePath) ||
-            typeof expectedRevision !== "string" ||
-            Buffer.byteLength(contents, "utf8") > PROJECT_READ_FILE_MAX_BYTES ||
-            Buffer.byteLength(base, "utf8") > PROJECT_READ_FILE_MAX_BYTES
+            !isDrawnixPath(input.relativePath) ||
+            typeof expectedRevision !== "string"
           )
             return yield* conflict;
+          const tooLarge = drawnixFileTooLarge(target.relativePath, target.realTargetPath);
+          if (exceedsDrawnixSize(contents) || exceedsDrawnixSize(base)) return yield* tooLarge;
           const saved = yield* readFile({
             cwd: input.cwd,
             relativePath: input.relativePath,
             allowMissing: true,
             includeRevision: true,
           });
-          if (!saved.revision || saved.truncated) return yield* conflict;
+          if (saved.truncated) return yield* tooLarge;
+          if (!saved.revision) return yield* conflict;
           const merged = mergeDrawnix(base, contents, saved.contents);
-          if (merged === null || Buffer.byteLength(merged, "utf8") > PROJECT_READ_FILE_MAX_BYTES)
-            return yield* conflict;
+          if (merged === null) return yield* conflict;
           contents = merged;
           expectedRevision = saved.revision;
         }
@@ -930,7 +951,7 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         yield* knownWorkspaces.assertContains(input.cwd);
         const target = yield* resolveWriteTarget(input);
-        if (!/\.drawnix$/i.test(input.relativePath) || !/\.drawnix$/i.test(target.realTargetPath))
+        if (!isDrawnixPath(input.relativePath) || !isDrawnixPath(target.realTargetPath))
           return yield* new WorkspacePathNotFileError({
             workspaceRoot: input.cwd,
             relativePath: input.relativePath,

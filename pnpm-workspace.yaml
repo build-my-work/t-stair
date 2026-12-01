@@ -329,7 +329,7 @@ patchedDependencies:
   # imports changes, so warm runs report stale setup files. Config files are loaded on every run.
   knip@6.53.0: patches/knip@6.53.0.patch
   # The published stylesheet has malformed var() references rejected by Lightning CSS.
-  "@ttsworld/drawnix@0.4.0-notes.7": patches/@ttsworld__drawnix@0.4.0-notes.7.patch
+  "@ttsworld/drawnix@0.4.0-anki.1": patches/@ttsworld__drawnix@0.4.0-anki.1.patch
   "@clerk/electron@0.1.25": patches/@clerk__electron@0.1.25.patch
 
 # Unmet peers fail resolution, so a pin outside a dependency's peer range is

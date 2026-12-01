@@ -33,6 +33,7 @@ export interface FileSaveTarget {
 }
 
 export type FilePendingListener = (relativePath: string, pending: boolean) => void;
+type FileSavePreparation = () => Promise<void>;
 
 export interface FileSaveSessionDeps {
   readonly debounceMs: number;
@@ -64,8 +65,10 @@ interface FileSaveSession {
   readonly coordinator: FileSaveCoordinator<ProjectWriteFileResult>;
   /** Lease count per listener; surfaces may share one listener. */
   readonly listeners: Map<FilePendingListener, number>;
+  readonly preparations: Set<FileSavePreparation>;
   readonly unsubscribeWritable: () => void;
   leases: number;
+  preparingOnRelease: Promise<void> | null;
   /** The last release flushed, and the session stays open until that settles. */
   flushingOnRelease: boolean;
 }
@@ -129,29 +132,33 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
     const session: FileSaveSession = {
       coordinator,
       listeners,
+      preparations: new Set(),
       unsubscribeWritable,
       leases: 0,
+      preparingOnRelease: null,
       flushingOnRelease: false,
     };
     return session;
   };
 
-  const acquire = (target: FileSaveTarget, onPendingChange: FilePendingListener): (() => void) => {
+  const acquire = (
+    target: FileSaveTarget,
+    onPendingChange: FilePendingListener,
+    prepare?: FileSavePreparation,
+  ): (() => void) => {
     const key = fileSaveKey(target);
     const existing = sessions.get(key);
     const session = existing ?? create(key, target);
     sessions.set(key, session);
     session.leases += 1;
     session.listeners.set(onPendingChange, (session.listeners.get(onPendingChange) ?? 0) + 1);
+    if (prepare) session.preparations.add(prepare);
     if (!existing) recover(target, session.coordinator);
     else if (session.coordinator.unconfirmedContents !== null) {
       onPendingChange(target.relativePath, true);
     }
 
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
+    const release = () => {
       session.leases -= 1;
       if (session.leases > 0) {
         const count = (session.listeners.get(onPendingChange) ?? 1) - 1;
@@ -161,6 +168,25 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
       }
       session.flushingOnRelease = true;
       session.coordinator.flush();
+    };
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (prepare === undefined) {
+        release();
+        return;
+      }
+      session.preparations.delete(prepare);
+      // Keep the lease alive so an editor can stage completed work after unmount.
+      const pending = Promise.allSettled([
+        session.preparingOnRelease,
+        Promise.resolve().then(prepare),
+      ]).then(release);
+      session.preparingOnRelease = pending;
+      void pending.finally(() => {
+        if (session.preparingOnRelease === pending) session.preparingOnRelease = null;
+      });
     };
   };
 
@@ -172,11 +198,19 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
       const session = sessions.get(fileSaveKey(target));
       if (session && session.leases > 0) session.coordinator.change(contents);
     },
-    flushPending(target: FileSaveTarget): Promise<boolean> {
-      return (
-        sessions.get(fileSaveKey(target))?.coordinator.flushPending() ??
-        Promise.resolve(deps.readUnsaved(target) === null)
-      );
+    pendingPreparation(target: FileSaveTarget): Promise<void> | null {
+      return sessions.get(fileSaveKey(target))?.preparingOnRelease ?? null;
+    },
+    async flushPending(target: FileSaveTarget): Promise<boolean> {
+      const session = sessions.get(fileSaveKey(target));
+      if (!session) return deps.readUnsaved(target) === null;
+      if (session.preparations.size > 0 || session.preparingOnRelease !== null) {
+        await Promise.all([
+          session.preparingOnRelease,
+          ...Array.from(session.preparations, (prepare) => prepare()),
+        ]);
+      }
+      return session.coordinator.flushPending();
     },
     discard(target: FileSaveTarget, contents: string): boolean {
       const session = sessions.get(fileSaveKey(target));
@@ -228,19 +262,20 @@ const fileSaveSessions = createFileSaveSessions({
         ? thrownErrorMessage(squashAtomCommandFailure(result), m)
         : null;
     const failure = result._tag === "Failure" ? squashAtomCommandFailure(result) : null;
-    const revisionConflict =
-      failure &&
-      typeof failure === "object" &&
-      "failure" in failure &&
-      failure.failure === "revision_conflict";
+    const failureCode =
+      failure && typeof failure === "object" && "failure" in failure
+        ? failure.failure
+        : undefined;
+    const revisionConflict = failureCode === "revision_conflict";
+    const fileTooLarge = failureCode === "file_too_large";
     const toastId = toastManager.add({
       type: "error",
       title: revisionConflict
         ? m(msg("The file changed on disk. Your unsaved edits are still open."))
-        : m(msg("Could not save file")),
-      description: revisionConflict ? relativePath : (reason ?? m(msg("Please try again."))),
+        : fileTooLarge ? m(msg("The Drawnix file exceeds the 8 MiB limit.")) : m(msg("Could not save file")),
+      description: revisionConflict || fileTooLarge ? relativePath : (reason ?? m(msg("Please try again."))),
       onRemove: onDismissed,
-      ...(revisionConflict
+      ...(revisionConflict || fileTooLarge
         ? {
             data: {
               secondaryActionProps: {
@@ -295,11 +330,12 @@ const fileSaveSessions = createFileSaveSessions({
 export function useFileSaveSession(
   { environmentId, cwd, relativePath }: FileSaveTarget,
   onPendingChange: FilePendingListener,
+  prepare?: FileSavePreparation,
 ): void {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the lease is a mount-scoped external resource; React runs every unmount cleanup before mount setups, so a surface switch flushes before the next surface recovers.
   useEffect(
-    () => fileSaveSessions.acquire({ environmentId, cwd, relativePath }, onPendingChange),
-    [environmentId, cwd, relativePath, onPendingChange],
+    () => fileSaveSessions.acquire({ environmentId, cwd, relativePath }, onPendingChange, prepare),
+    [environmentId, cwd, relativePath, onPendingChange, prepare],
   );
 }
 
@@ -309,4 +345,8 @@ export function changeFileSaveSession(target: FileSaveTarget, contents: string):
 
 export function flushPendingFileSave(target: FileSaveTarget): Promise<boolean> {
   return fileSaveSessions.flushPending(target);
+}
+
+export function pendingFileSavePreparation(target: FileSaveTarget): Promise<void> | null {
+  return fileSaveSessions.pendingPreparation(target);
 }

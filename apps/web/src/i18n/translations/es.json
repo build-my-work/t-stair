@@ -23283,5 +23283,8 @@
   "d5773842be8723ee": "Introduce el enlace completo de una página de Notion.",
   "adb58cd643c2385b": "Borra el enlace y guarda para desvincular la página.",
   "56c5bcd6f50704ad": "No se pudo guardar la página de Notion",
-  "fe4931ac00cf548b": "Vuelve a cargar la lista de páginas de Notion para continuar."
+  "fe4931ac00cf548b": "Vuelve a cargar la lista de páginas de Notion para continuar.",
+  "daa5b12b1a45a839": "Algunas imágenes de las tarjetas tardaron demasiado en procesarse.",
+  "cc2f8bcb5e4b10b2": "El archivo de Drawnix supera el límite de 8 MiB.",
+  "7a6895756359b377": "El archivo de Drawnix supera el límite de 8 MiB."
 }

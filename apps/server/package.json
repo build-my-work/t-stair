@@ -63,7 +63,7 @@
     "@t3tools/source-control-github": "workspace:*",
     "@t3tools/source-control-gitlab": "workspace:*",
     "@t3tools/source-control-tanstack-source": "workspace:*",
-    "@ttsworld/drawnix": "https://github.com/TTsWorld/drawnix/releases/download/v0.4.0-notes.7/ttsworld-drawnix-0.4.0-notes.7.tgz",
+    "@ttsworld/drawnix": "https://github.com/TTsWorld/drawnix/releases/download/v0.4.0-anki.1/ttsworld-drawnix-0.4.0-anki.1.tgz",
     "character-entities": "2.0.2",
     "character-entities-legacy": "3.0.0",
     "diff": "8.0.3",

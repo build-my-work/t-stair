@@ -8,7 +8,7 @@ import { StairReader } from "~/stair/Reader";
 import { useProject } from "~/state/entities";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type FileTabMode, useRightPanelStore } from "~/rightPanelStore";
-import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, Table2Icon } from "lucide-react";
+import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, SaveIcon, Table2Icon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
@@ -155,7 +155,7 @@ import {
   workspaceAssetResource,
 } from "./filePreviewMode";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
-import { changeFileSaveSession, useFileSaveSession } from "./fileSaveSessions";
+import { changeFileSaveSession, flushPendingFileSave, useFileSaveSession } from "./fileSaveSessions";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import {
   getOptimisticProjectFileQueryData,
@@ -1495,6 +1495,8 @@ function FilePreviewPanelContent({
     attachment === undefined && relativePath !== null,
     m,
   );
+  const canWriteDrawnix =
+    isDrawnix && canWriteFiles && !isHostFile && !!file.data?.revision && !file.data.truncated && file.data.readOnly !== true;
   const [fileRefreshRevision, setFileRefreshRevision] = useState(0);
   const attemptedPath = file.readError?.resolvedPath ?? file.readError?.operationPath;
   // Folder links fail file reads; retain mutation refresh to detect conversion to files. Host folders own
@@ -1615,6 +1617,7 @@ function FilePreviewPanelContent({
   const showsLargeText =
     previewPath !== null &&
     attachment === undefined &&
+    !isDrawnix &&
     !isMedia &&
     !renderBrowserFile &&
     !isDocument &&
@@ -1928,6 +1931,14 @@ function FilePreviewPanelContent({
           {readingProject && !attachment && (isFolder || relativePath === null) ? (
             <CreateMindmapAction threadRef={threadRef} cwd={cwd} onOpenFile={onOpenFile} />
           ) : null}
+          {canWriteDrawnix && relativePath ? (
+            <FileSurfaceAction
+              label={gt`Save file`}
+              onPress={() => void flushPendingFileSave({ environmentId, cwd, relativePath })}
+            >
+              <SaveIcon className="size-3.5" />
+            </FileSurfaceAction>
+          ) : null}
           {showsRawText ? (
             <FileSurfaceAction
               label={wordWrap ? gt`Disable word wrap` : gt`Enable word wrap`}
@@ -2205,17 +2216,18 @@ function FilePreviewPanelContent({
               <Spinner size="lg" />
             </div>
           ) : relativePath && file.data ? (
-            isDrawnix ? (
+            isDrawnix && file.data.truncated ? (
+              <p role="alert" className="p-4 text-sm text-destructive">
+                <T>The Drawnix file exceeds the 8 MiB limit.</T>
+              </p>
+            ) : isDrawnix ? (
               <Suspense fallback={<FileSurfaceLoading />}>
                 <DrawnixFile
-                  key={JSON.stringify([environmentId, cwd, relativePath])}
+                  key={JSON.stringify([environmentId, cwd, relativePath, canWriteDrawnix])}
                   target={{ environmentId, cwd, relativePath }}
                   contents={file.data.contents}
                   revision={file.data.revision}
-                  canWrite={
-                    canWriteFiles && !isHostFile && !file.data.truncated &&
-                    file.data.readOnly !== true && !!file.data.revision
-                  }
+                  canWrite={canWriteDrawnix}
                   onPendingChange={handlePendingChange}
                 />
               </Suspense>

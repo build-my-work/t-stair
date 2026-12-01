@@ -23390,5 +23390,8 @@
   "d5773842be8723ee": "Saisissez le lien complet d’une page Notion.",
   "adb58cd643c2385b": "Effacez le lien et enregistrez pour dissocier la page.",
   "56c5bcd6f50704ad": "Impossible d’enregistrer la page Notion",
-  "fe4931ac00cf548b": "Rechargez la liste des pages Notion pour continuer."
+  "fe4931ac00cf548b": "Rechargez la liste des pages Notion pour continuer.",
+  "daa5b12b1a45a839": "Le traitement de certaines images de cartes a pris trop de temps.",
+  "cc2f8bcb5e4b10b2": "Le fichier Drawnix dépasse la limite de 8 Mio.",
+  "7a6895756359b377": "Le fichier Drawnix dépasse la limite de 8 Mio."
 }

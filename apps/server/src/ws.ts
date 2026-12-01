@@ -1199,7 +1199,7 @@ function projectFileFailureContext(
       return { failure: "revision_conflict" };
     case "WorkspaceFileTooLargeError":
       return {
-        failure: "operation_failed",
+        failure: "file_too_large",
         resolvedPath: error.resolvedPath,
         operation: "write-file",
         operationPath: error.resolvedPath,
