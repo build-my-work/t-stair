@@ -25,7 +25,7 @@ import * as WorkspacePaths from "./WorkspacePaths.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { vi } from "vite-plus/test";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { DRAWNIX_MAX_FILE_BYTES, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFSP>();
@@ -790,7 +790,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           title: "书".repeat(349_000),
         });
         const contents = document.padEnd(
-          document.length + 1024 * 1024 - Buffer.byteLength(document),
+          document.length + DRAWNIX_MAX_FILE_BYTES - Buffer.byteLength(document),
         );
         const file = { cwd, relativePath };
         const created = yield* workspace.writeFile({ ...file, contents, expectedRevision: null });
@@ -815,6 +815,20 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
             allowMissing: true,
           })).exists,
         ).toBe(false);
+        yield* writeTextFile(cwd, "oversized.drawnix", contents + " ");
+        const oversizedRead = yield* workspace.readFile({
+          cwd,
+          relativePath: "oversized.drawnix",
+          includeRevision: true,
+        });
+        expect(oversizedRead.contents.length).toBe(0);
+        expect(oversizedRead).toMatchObject({
+          truncated: true,
+          byteLength: DRAWNIX_MAX_FILE_BYTES + 1,
+        });
+        const preview = yield* workspace.readFile(file);
+        expect(preview.truncated).toBe(true);
+        expect(Buffer.byteLength(preview.contents)).toBe(1024 * 1024);
 
         const bom = "\uFEFF";
         const bomFile = { cwd, relativePath: "with-bom.drawnix" };
@@ -839,6 +853,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         const cwd = yield* makeTempDir;
         const otherWorkspace = yield* makeTempDir;
         const relativePath = "plan.drawnix";
+        const payload = "x".repeat(1024 * 1024);
         const board = (first: string, second: string, zoom = 1) =>
           JSON.stringify({
             type: "drawnix",
@@ -848,6 +863,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
             elements: [
               {
                 id: "root",
+                payload,
                 children: [
                   { id: "first", note: first },
                   { id: "second", note: second },
@@ -888,17 +904,56 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         });
         expect(second.mergedContents).toBe(board("left edit", "right edit", 2));
         expect(yield* Fiber.join(notifications)).toEqual(["", first.revision, second.revision]);
-        expect((yield* workspace.readFile({ cwd, relativePath })).contents).toBe(
-          second.mergedContents,
-        );
+        expect(
+          (yield* workspace.readFile({ cwd, relativePath, includeRevision: true })).contents,
+        ).toBe(second.mergedContents);
 
         const conflict = yield* workspace
           .writeFile({ ...update, contents: board("same field", "original right") })
           .pipe(Effect.flip);
         expect(conflict._tag).toBe("WorkspaceFileRevisionConflict");
-        expect((yield* workspace.readFile({ cwd, relativePath })).contents).toBe(
-          second.mergedContents,
-        );
+        expect(
+          (yield* workspace.readFile({ cwd, relativePath, includeRevision: true })).contents,
+        ).toBe(second.mergedContents);
+      }),
+    );
+
+    it.effect("keeps the saved Drawnix file when a concurrent merge exceeds 8 MiB", () =>
+      Effect.gen(function* () {
+        const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const cwd = yield* makeTempDir;
+        const file = { cwd, relativePath: "board.drawnix" };
+        const board = (front: string, back: string) =>
+          JSON.stringify({
+            type: "drawnix",
+            version: 1,
+            source: "web",
+            viewport: { zoom: 1 },
+            elements: [{ id: "node", front, back }],
+          });
+        const imageData = "x".repeat(DRAWNIX_MAX_FILE_BYTES / 2);
+        const base = board("", "");
+        const initial = yield* workspace.writeFile({
+          ...file,
+          contents: base,
+          expectedRevision: null,
+        });
+        const disk = board(imageData, "");
+        yield* workspace.writeFile({
+          ...file,
+          contents: disk,
+          expectedRevision: initial.revision!,
+        });
+        const error = yield* workspace
+          .writeFile({
+            ...file,
+            contents: board("", imageData),
+            expectedRevision: initial.revision!,
+            drawnixBaseContents: base,
+          })
+          .pipe(Effect.flip);
+        expect(error._tag).toBe("WorkspaceFileTooLargeError");
+        expect((yield* workspace.readFile({ ...file, includeRevision: true })).contents).toBe(disk);
       }),
     );
 

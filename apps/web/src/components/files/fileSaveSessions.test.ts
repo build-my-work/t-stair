@@ -94,6 +94,29 @@ describe("file save sessions", () => {
     ]);
   });
 
+  it.each(["release", "save"] as const)(
+    "waits for deferred editor content on %s",
+    async (action) => {
+      using h = setup();
+      const images = Promise.withResolvers<void>();
+      const prepare = async () => {
+        await images.promise;
+        h.sessions.change(target, "card with finished image");
+      };
+      const release = h.sessions.acquire(target, h.onPendingChange, prepare);
+      if (action === "release") release();
+      const pending =
+        action === "save" ? h.sessions.flushPending(target) : h.sessions.pendingPreparation(target);
+      expect(pending).not.toBeNull();
+      expect(h.writes()).toEqual([]);
+      images.resolve();
+      await pending;
+      await vi.runAllTimersAsync();
+      expect(h.writes()).toEqual([[target, "card with finished image"]]);
+      expect(h.sessions.pendingPreparation(target)).toBeNull();
+    },
+  );
+
   it("resumes an unsaved draft when a session is created", async () => {
     using h = setup();
     h.state.unsaved = "pending draft";

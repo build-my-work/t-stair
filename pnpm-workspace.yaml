@@ -306,7 +306,7 @@ patchedDependencies:
   # Hermes cannot parse the computed import for optional external codecs. Built-in ZIP codecs still work.
   "@zip.js/zip.js@2.25.0": patches/@zip.js__zip.js@2.25.0.patch
   # The published stylesheet has malformed var() references rejected by Lightning CSS.
-  "@ttsworld/drawnix@0.4.0-notes.7": patches/@ttsworld__drawnix@0.4.0-notes.7.patch
+  "@ttsworld/drawnix@0.4.0-anki.1": patches/@ttsworld__drawnix@0.4.0-anki.1.patch
   "@clerk/electron@0.1.20": patches/@clerk__electron@0.1.20.patch
 
 # Unmet peers fail resolution, so a pin outside a dependency's peer range is

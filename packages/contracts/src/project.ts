@@ -22,6 +22,7 @@ const PROJECT_SEARCH_CONTENTS_MAX_LIMIT = 500;
 export const PROJECT_SEARCH_CONTENTS_QUERY_MAX_LENGTH = 256;
 const PROJECT_WRITE_FILE_PATH_MAX_LENGTH = 512;
 const PROJECT_READ_FILE_PATH_MAX_LENGTH = 512;
+export const DRAWNIX_MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 export const ProjectScriptIcon = Schema.Literals([
   "play",
@@ -564,6 +565,7 @@ export const ProjectFileFailure = Schema.Literals([
   "path_not_file",
   "binary_file",
   "revision_conflict",
+  "file_too_large",
   "operation_failed",
 ]);
 export type ProjectFileFailure = typeof ProjectFileFailure.Type;
@@ -621,7 +623,9 @@ export const ProjectWriteFileInput = Schema.Struct({
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_WRITE_FILE_PATH_MAX_LENGTH)),
   contents: Schema.String,
   expectedRevision: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  drawnixBaseContents: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1024 * 1024))),
+  drawnixBaseContents: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(DRAWNIX_MAX_FILE_BYTES)),
+  ),
 });
 export type ProjectWriteFileInput = typeof ProjectWriteFileInput.Type;
 
@@ -658,7 +662,7 @@ export class MindmapFileError extends Schema.TaggedError<MindmapFileError>()("Mi
       case "write":
         return "The Drawnix file could not be written at that path.";
       case "too_large":
-        return "The Drawnix file exceeds the preview size limit. Reduce the size of the mind map before saving.";
+        return "The Drawnix file exceeds the 8 MiB limit.";
     }
   }
 }

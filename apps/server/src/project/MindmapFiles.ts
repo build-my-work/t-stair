@@ -97,8 +97,8 @@ const make = Effect.gen(function* () {
     const result = yield* workspace
       .readFile({ ...file, includeRevision: true })
       .pipe(Effect.mapError((cause) => new MindmapFileError({ failure: "unavailable", cause })));
-    if (!result.revision || result.truncated)
-      return yield* new MindmapFileError({ failure: "document" });
+    if (result.truncated) return yield* new MindmapFileError({ failure: "too_large" });
+    if (!result.revision) return yield* new MindmapFileError({ failure: "document" });
     const document = yield* Effect.try({
       try: () => parseDrawnixDocument(result.contents),
       catch: (cause) => new MindmapFileError({ failure: "document", cause }),
