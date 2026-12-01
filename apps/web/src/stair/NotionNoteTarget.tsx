@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthSettingsWriteScope,
-  type ProjectNotionPage,
+  type ProjectNotionChildPage,
   type ScopedProjectRef,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -31,11 +31,12 @@ type TreeProps = {
   readonly selected: string | undefined;
   readonly disabled: boolean;
   readonly onSelect: (path: ReadonlyArray<string>) => void;
+  readonly reload: () => void;
 };
 
 const rootPath: ReadonlyArray<string> = [];
 
-function PageRow(props: TreeProps & { readonly page: ProjectNotionPage }) {
+function PageRow(props: TreeProps & { readonly page: ProjectNotionChildPage }) {
   const [expanded, setExpanded] = useState(false);
   const gt = useGT();
   const isSelected = props.selected === props.page.id;
@@ -68,12 +69,14 @@ function PageRow(props: TreeProps & { readonly page: ProjectNotionPage }) {
           {props.page.title}
         </Button>
       </div>
-      {expanded ? <PageBranch {...props} /> : null}
+      {expanded ? <PageBranch {...props} browseProof={props.page.browseProof} /> : null}
     </li>
   );
 }
 
-function PageBranch(props: TreeProps) {
+function PageBranch(
+  props: TreeProps & { readonly browseProof?: ProjectNotionChildPage["browseProof"] },
+) {
   const resolve = useMessages();
   const load = useAtomCommand(projectEnvironment.notionChildren, { reportFailure: false });
   const [response, setResponse] = useState<{
@@ -82,7 +85,7 @@ function PageBranch(props: TreeProps) {
   } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const { environmentId, projectId } = props.project;
-  const { rootPageId } = props;
+  const { rootPageId, browseProof } = props;
   const path = props.path.join("/");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expanding this branch loads its children from the project's Notion connection
   useEffect(() => {
@@ -91,7 +94,12 @@ function PageBranch(props: TreeProps) {
       if (!active) return;
       void load({
         environmentId,
-        input: { projectId, rootPageId, path: path === "" ? [] : path.split("/") },
+        input: {
+          projectId,
+          rootPageId,
+          path: path === "" ? [] : path.split("/"),
+          ...(browseProof === undefined ? {} : { browseProof }),
+        },
       }).then((result) => {
         if (active) setResponse({ attempt, result });
       });
@@ -99,16 +107,25 @@ function PageBranch(props: TreeProps) {
     return () => {
       active = false;
     };
-  }, [load, environmentId, projectId, rootPageId, path, attempt]);
+  }, [load, environmentId, projectId, rootPageId, path, browseProof, attempt]);
   const result = response?.attempt === attempt ? response.result : null;
   if (result?._tag === "Failure") {
+    const error = Option.getOrUndefined(Cause.findErrorOption(result.cause));
+    const reload =
+      error?._tag === "ProjectNotionNoteError" &&
+      (error.reason === "browse-expired" ||
+        (error.reason === "connection" && browseProof !== undefined));
     return (
       <div className="flex flex-wrap items-center gap-2">
         <p role="alert" className="text-sm text-destructive">
-          {notionNoteError(Option.getOrUndefined(Cause.findErrorOption(result.cause)), resolve)}
+          {notionNoteError(error, resolve)}
         </p>
-        <Button size="sm" variant="outline" onClick={() => setAttempt(attempt + 1)}>
-          <T>Retry</T>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={reload ? props.reload : () => setAttempt(attempt + 1)}
+        >
+          {reload ? <T>Reload</T> : <T>Retry</T>}
         </Button>
       </div>
     );
@@ -150,6 +167,7 @@ export function NotionNoteTarget(props: {
 }) {
   const gt = useGT();
   const [selectedPath, setSelectedPath] = useState(rootPath);
+  const [treeRevision, setTreeRevision] = useState(0);
   const [create, setCreate] = useState(props.request.action === "new-note");
   const [title, setTitle] = useState("");
   const [makeDefault, setMakeDefault] = useState(false);
@@ -207,12 +225,17 @@ export function NotionNoteTarget(props: {
           </Button>
         ) : null}
         <PageBranch
+          key={treeRevision}
           project={props.project}
           rootPageId={props.rootPageId}
           path={rootPath}
           selected={selectedPath.at(-1)}
           disabled={props.pending}
           onSelect={setSelectedPath}
+          reload={() => {
+            setSelectedPath(rootPath);
+            setTreeRevision((revision) => revision + 1);
+          }}
         />
       </div>
       {create ? (

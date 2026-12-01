@@ -1,4 +1,7 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -17,13 +20,16 @@ import {
   codexRoutesSpendNativeQuota,
   makeCodexSkillsProbe,
   mapCodexModelCapabilities,
+  withCodexAppServerClient,
 } from "./CodexProvider.ts";
+import { makeCodexNotionMcp } from "./CodexNotionMcp.ts";
 
-function makeFakeCodexAppServers() {
+function makeFakeCodexAppServers(responses: Readonly<Record<string, unknown>> = {}) {
   const helpers: Array<{
     readonly codexHome: unknown;
     readonly crash: Effect.Effect<void>;
     readonly requests: Array<unknown>;
+    readonly methods: string[];
     closed: boolean;
   }> = [];
   const spawner = ChildProcessSpawner.make((command) =>
@@ -38,6 +44,7 @@ function makeFakeCodexAppServers() {
         codexHome: command._tag === "StandardCommand" ? command.options.env?.CODEX_HOME : undefined,
         crash,
         requests: [] as Array<unknown>,
+        methods: [] as string[],
         closed: false,
       };
       helpers.push(helper);
@@ -62,6 +69,7 @@ function makeFakeCodexAppServers() {
                 readonly params?: { readonly cwds: ReadonlyArray<string> };
               };
               if (frame.id === undefined) return Effect.void;
+              helper.methods.push(frame.method);
               if (frame.method === "initialize") {
                 return respond(frame.id, {
                   codexHome: "/codex-home",
@@ -71,6 +79,9 @@ function makeFakeCodexAppServers() {
                 });
               }
               helper.requests.push(frame.params);
+              if (Object.hasOwn(responses, frame.method)) {
+                return respond(frame.id, responses[frame.method]);
+              }
               return respond(frame.id, {
                 data: (frame.params?.cwds ?? []).map((cwd) => ({
                   cwd,
@@ -100,6 +111,91 @@ function makeFakeCodexAppServers() {
   );
   return { helpers, spawner };
 }
+
+it.effect("shares one Notion connection across calls and retires a dead helper", () =>
+  Effect.gen(function* () {
+    const { helpers, spawner } = makeFakeCodexAppServers({
+      "config/read": {
+        config: { mcp_servers: { notion: { url: "https://mcp.notion.com/mcp" } } },
+        origins: {},
+      },
+      "mcpServerStatus/list": {
+        data: [
+          {
+            name: "notion",
+            authStatus: "oAuth",
+            httpOrigin: "https://mcp.notion.com",
+            resourceTemplates: [],
+            resources: [],
+            tools: {},
+          },
+        ],
+      },
+      "thread/start": {
+        approvalPolicy: "never",
+        approvalsReviewer: "user",
+        cwd: "/projects",
+        model: "test",
+        modelProvider: "openai",
+        sandbox: { type: "readOnly", networkAccess: false },
+        thread: {
+          id: "notion-tool-thread",
+          cliVersion: "0.162.0",
+          createdAt: 0,
+          updatedAt: 0,
+          cwd: "/projects",
+          ephemeral: true,
+          modelProvider: "openai",
+          preview: "",
+          projectId: null,
+          sessionId: "session-1",
+          source: "cli",
+          status: { type: "idle" },
+          turns: [],
+        },
+      },
+      "mcpServer/tool/call": { content: [], structuredContent: { title: "Notes" } },
+    });
+    const providerScope = yield* Scope.make();
+    const notion = yield* makeCodexNotionMcp(
+      withCodexAppServerClient({ binaryPath: "codex", homePath: "/home-a", cwd: "/projects" }).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.map(({ client }) => client),
+      ),
+      (cause) =>
+        new ProviderDriverError({
+          driver: ProviderDriverKind.make("codex"),
+          instanceId: ProviderInstanceId.make("codex"),
+          detail: "Notion connection failed.",
+          cause,
+        }),
+    ).pipe(Scope.provide(providerScope));
+    const read = Effect.gen(function* () {
+      const connection = yield* notion.open();
+      assert.isNotNull(connection);
+      const result = yield* connection.call("notion-fetch", { id: "page" });
+      assert.deepStrictEqual(result.structuredContent, { title: "Notes" });
+      return connection.id;
+    }).pipe(Effect.scoped);
+    const [prepared, first] = yield* Effect.all([notion.open().pipe(Effect.scoped), read], {
+      concurrency: "unbounded",
+    });
+    assert.equal(prepared?.id, first);
+    assert.equal(yield* read, first);
+    assert.deepStrictEqual(yield* notion.list(), [{ server: "notion", status: "authorized" }]);
+    assert.equal(helpers.length, 1);
+    assert.equal(helpers[0]?.methods.filter((method) => method === "thread/start").length, 1);
+
+    yield* helpers[0]!.crash;
+    assert.isTrue((yield* read.pipe(Effect.result))._tag === "Failure");
+    assert.notEqual(yield* read, first);
+    assert.equal(helpers.length, 2);
+    assert.isTrue(helpers[0]!.closed);
+
+    yield* Scope.close(providerScope, Exit.void);
+    assert.isTrue(helpers[1]!.closed);
+  }).pipe(Effect.provide(NodeCrypto.layer)),
+);
 
 it.effect("reuses one Codex skills helper per launch until it idles out", () =>
   Effect.gen(function* () {

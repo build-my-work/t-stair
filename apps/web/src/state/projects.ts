@@ -34,6 +34,15 @@ export const projectNoteAppendAllowedAtom = Atom.family((environmentId: Environm
         .projectNotes === true && get(projectEnvironment.appendNote.permissionAtom(environmentId)),
   ),
 );
+export const projectPrepareNotionAllowedAtom = Atom.family((environmentId: EnvironmentId | null) =>
+  Atom.make(
+    (get) =>
+      environmentId !== null &&
+      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+        .projectNotionNotes === true &&
+      get(projectEnvironment.prepareNotion.permissionAtom(environmentId)),
+  ),
+);
 export const projectContentSearch = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:projects:search-contents",
   tag: WS_METHODS.projectsSearchContents,

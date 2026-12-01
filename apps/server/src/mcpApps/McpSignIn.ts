@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 
 /**
  * Signs an agent's MCP server in through the session that reported it needs
@@ -37,6 +38,7 @@ const isSignInError = Schema.is(ProviderMcpSignInError);
 const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+  const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
 
   const fail = (server: string, detail: string) => new ProviderMcpSignInError({ server, detail });
   const stopped = (server: string) =>
@@ -98,6 +100,8 @@ const make = Effect.gen(function* () {
         server: input.server,
         callbackUrl: input.callbackUrl,
       });
+      const instance = yield* providerInstances.getInstance(providerThread.providerInstanceId);
+      yield* instance?.invalidateNotionMcp ?? Effect.void;
       return { signedInAt: DateTime.formatIso(yield* DateTime.now) };
     },
     (effect, input) =>

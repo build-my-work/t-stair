@@ -43,6 +43,7 @@ export type ProviderWorkspaceSnapshot = ServerProvider &
   };
 
 export interface ProviderNotionMcpConnection {
+  readonly id: string;
   readonly call: (
     tool: "notion-fetch" | "notion-create-pages" | "notion-update-page",
     args: Schema.Json,
@@ -85,6 +86,7 @@ export interface ProviderInstance {
     ProviderDriverError,
     Scope.Scope
   >;
+  readonly invalidateNotionMcp?: Effect.Effect<void>;
   readonly consumeResetCredit?: (
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;

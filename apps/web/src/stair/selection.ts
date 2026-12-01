@@ -167,6 +167,8 @@ export function notionNoteError(error: unknown, resolve: MessageResolver = m): s
         return resolve(msg("This Notion page is outside the project or can no longer be opened."));
       case "unavailable":
         return resolve(msg("The project's Notion page is unavailable."));
+      case "browse-expired":
+        return resolve(msg("Reload the Notion page list to continue."));
       case "write-unconfirmed":
         return resolve(notionWriteUnconfirmed);
     }
