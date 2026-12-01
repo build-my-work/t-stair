@@ -1,19 +1,25 @@
 import {
+  type AuthSessionId,
   parseNotionProjectPageLink,
-  ProjectNotionChildrenInput,
+  type ProjectNotionChildrenInput,
   type ProjectNotionChildrenResult,
   ProjectNotionNoteError,
   type ProjectNotionPage,
+  type ProjectPrepareNotionInput,
   type ProjectSaveNotionNoteInput,
   type ProjectSaveNotionNoteResult,
 } from "@t3tools/contracts";
 import type { ProviderNotionMcpConnection } from "@t3tools/provider-core/server/driver";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as PayloadSigner from "../auth/PayloadSigner.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -21,7 +27,28 @@ import { noteQuoteMarkdown } from "../workspace/stairNoteMarkdown.ts";
 import { resolveNoteProject } from "./ProjectNotes.ts";
 
 type ChildrenInput = typeof ProjectNotionChildrenInput.Type;
+type RootInput = typeof ProjectPrepareNotionInput.Type;
 type SaveInput = typeof ProjectSaveNotionNoteInput.Type;
+type BrowseProof = NonNullable<ChildrenInput["browseProof"]>;
+
+const browseLifetimeMs = Duration.toMillis(Duration.minutes(5));
+
+function browsePayload(
+  sessionId: AuthSessionId,
+  input: RootInput,
+  path: ReadonlyArray<string>,
+  proof: Omit<BrowseProof, "signature">,
+) {
+  return JSON.stringify([
+    sessionId,
+    input.projectId,
+    input.rootPageId,
+    path,
+    proof.instanceId,
+    proof.connectionId,
+    proof.expiresAt,
+  ]);
+}
 
 const failure = (reason: ProjectNotionNoteError["reason"]) =>
   new ProjectNotionNoteError({ reason });
@@ -95,7 +122,7 @@ const fetchPage = Effect.fn("ProjectNotionNotes.fetch")(function* (
 ) {
   const result = yield* connection
     .call("notion-fetch", { id: idOrUrl })
-    .pipe(Effect.mapError(() => failure("outside-project")));
+    .pipe(Effect.mapError(() => failure("connection")));
   if (result.isError) return yield* failure("outside-project");
   const data = Option.getOrUndefined(fetchResult(toolData(result)));
   const link = data && parseNotionProjectPageLink(data.url);
@@ -103,14 +130,16 @@ const fetchPage = Effect.fn("ProjectNotionNotes.fetch")(function* (
   return {
     page: { id: expectedId, title: pageTitle(data.title), url: link.url },
     children: notionChildPages(data.text),
-  } satisfies ProjectNotionChildrenResult;
+  };
 });
 
 export class ProjectNotionNotes extends Context.Service<
   ProjectNotionNotes,
   {
+    readonly prepare: (input: RootInput) => Effect.Effect<void, ProjectNotionNoteError>;
     readonly children: (
       input: ChildrenInput,
+      sessionId: AuthSessionId,
     ) => Effect.Effect<ProjectNotionChildrenResult, ProjectNotionNoteError>;
     readonly save: (
       input: SaveInput,
@@ -123,8 +152,10 @@ const make = Effect.gen(function* () {
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const settings = yield* ServerSettings.ServerSettingsService;
   const context = yield* Effect.context<Effect.Services<ReturnType<typeof resolveNoteProject>>>();
+  const random = yield* SecureRandom.SecureRandom;
+  const signer = yield* PayloadSigner.fromSecret(yield* random.randomBytes(32));
 
-  const boundRoot = Effect.fn("ProjectNotionNotes.boundRoot")(function* (input: ChildrenInput) {
+  const boundRoot = Effect.fn("ProjectNotionNotes.boundRoot")(function* (input: RootInput) {
     const project = yield* projects.get(input.projectId).pipe(
       Effect.map(Option.getOrUndefined),
       Effect.mapError(() => failure("unavailable")),
@@ -136,7 +167,9 @@ const make = Effect.gen(function* () {
     return { root, project };
   });
 
-  const access = Effect.fn("ProjectNotionNotes.access")(function* (input: ChildrenInput) {
+  const projectProviders = Effect.fn("ProjectNotionNotes.projectProviders")(function* (
+    input: RootInput,
+  ) {
     const { root, project } = yield* boundRoot(input);
     const overrides = yield* settings.getSettings.pipe(
       Effect.map((value) => value.projectSettingsOverrides[input.projectId]),
@@ -151,31 +184,86 @@ const make = Effect.gen(function* () {
       candidates.splice(candidates.indexOf(first), 1);
       candidates.unshift(first);
     }
+    return { root, candidates };
+  });
 
-    let connected = false;
+  const prepare = Effect.fn("ProjectNotionNotes.prepare")(function* (input: RootInput) {
+    const { candidates } = yield* projectProviders(input);
+    for (const instance of candidates) {
+      if (!instance.openNotionMcp) continue;
+      const connection = yield* instance.openNotionMcp().pipe(Effect.orElseSucceed(() => null));
+      if (connection) return;
+    }
+    return yield* failure("connection");
+  }, Effect.scoped);
+
+  const readRoot = Effect.fn("ProjectNotionNotes.readRoot")(function* (input: RootInput) {
+    const { root, candidates } = yield* projectProviders(input);
+    let rootFailure: ProjectNotionNoteError | undefined;
     for (const instance of candidates) {
       if (!instance.openNotionMcp) continue;
       const connection = yield* instance.openNotionMcp().pipe(Effect.orElseSucceed(() => null));
       if (!connection) continue;
-      connected = true;
-      let current = yield* fetchPage(connection, root.pageId, root.url).pipe(
-        Effect.orElseSucceed(() => undefined),
-      );
-      if (!current) continue;
-      for (const id of input.path) {
-        const child: ProjectNotionPage | undefined = current.children.find(
-          (entry) => entry.id === id,
-        );
-        if (!child || id === root.pageId) return yield* failure("outside-project");
-        current = yield* fetchPage(connection, id, child.url);
+      const result = yield* fetchPage(connection, root.pageId, root.url).pipe(Effect.result);
+      if (result._tag === "Success") {
+        return { connection, current: result.success, instanceId: instance.instanceId };
       }
-      return { connection, current };
+      rootFailure ??= result.failure;
     }
-    return yield* failure(connected ? "outside-project" : "connection");
+    return yield* rootFailure ?? failure("connection");
   });
 
-  const children = Effect.fn("ProjectNotionNotes.children")(function* (input: ChildrenInput) {
-    return (yield* access(input)).current;
+  const readBranch = Effect.fn("ProjectNotionNotes.readBranch")(function* (
+    input: ChildrenInput,
+    sessionId: AuthSessionId,
+    now: number,
+  ) {
+    const id = input.path.at(-1);
+    const proof = input.browseProof;
+    yield* boundRoot(input);
+    if (
+      id === undefined ||
+      id === input.rootPageId ||
+      !proof ||
+      proof.expiresAt <= now ||
+      !(yield* signer.verify(browsePayload(sessionId, input, input.path, proof), proof.signature))
+    ) {
+      return yield* failure("browse-expired");
+    }
+    const instance = yield* instances.getInstance(proof.instanceId);
+    if (!instance?.enabled || !instance.openNotionMcp) {
+      return yield* failure("browse-expired");
+    }
+    const connection = yield* instance
+      .openNotionMcp()
+      .pipe(Effect.mapError(() => failure("connection")));
+    if (connection?.id !== proof.connectionId) return yield* failure("browse-expired");
+    const current = yield* fetchPage(connection, id);
+    return { connection, current, instanceId: instance.instanceId, expiresAt: proof.expiresAt };
+  });
+
+  const children = Effect.fn("ProjectNotionNotes.children")(function* (
+    input: ChildrenInput,
+    sessionId: AuthSessionId,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const { connection, current, instanceId, expiresAt } =
+      input.path.length === 0
+        ? { ...(yield* readRoot(input)), expiresAt: now + browseLifetimeMs }
+        : yield* readBranch(input, sessionId, now);
+    const claims = {
+      instanceId,
+      connectionId: connection.id,
+      expiresAt,
+    };
+    return {
+      page: current.page,
+      children: yield* Effect.forEach(current.children, (child) =>
+        signer
+          .sign(browsePayload(sessionId, input, [...input.path, child.id], claims))
+          .pipe(Effect.map((signature) => ({ ...child, browseProof: { ...claims, signature } }))),
+      ),
+    };
   }, Effect.scoped);
 
   const save = Effect.fn("ProjectNotionNotes.save")(function* (input: SaveInput) {
@@ -187,7 +275,15 @@ const make = Effect.gen(function* () {
       Effect.provideContext(context),
       Effect.mapError(() => failure("unavailable")),
     );
-    const { connection, current } = yield* access(input);
+    const { connection, current: root } = yield* readRoot(input);
+    let current = root;
+    for (const id of input.path) {
+      const child: ProjectNotionPage | undefined = current.children.find(
+        (entry) => entry.id === id,
+      );
+      if (!child || id === input.rootPageId) return yield* failure("outside-project");
+      current = yield* fetchPage(connection, id, child.url);
+    }
     yield* boundRoot(input);
     const { page } = current;
     const content = noteQuoteMarkdown(input.quote);
@@ -238,7 +334,7 @@ const make = Effect.gen(function* () {
       : false;
     return { page: saved, defaultSaved };
   }, Effect.scoped);
-  return ProjectNotionNotes.of({ children, save });
+  return ProjectNotionNotes.of({ prepare, children, save });
 });
 
 export const layer = Layer.effect(ProjectNotionNotes, make);

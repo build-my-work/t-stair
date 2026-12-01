@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -8,6 +9,7 @@ import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-action
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
+  parseNotionProjectPageLink,
   type DeviceServiceState,
   type ScopedThreadRef,
   type PreviewSessionSnapshot,
@@ -54,6 +56,7 @@ import { readLoadedDeviceState } from "../../state/device";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { openDeviceSetupDialog } from "./ChatOverlayHosts";
 import { previewEnvironment } from "../../state/preview";
+import { projectEnvironment, projectPrepareNotionAllowedAtom } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ChatShortcutCommands } from "./useChatShortcuts";
 interface RightPanelActionsInput {
@@ -163,6 +166,36 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const duplicateBrowserSurfaceStable = useStableCallback(duplicateBrowserSurface);
   const createBrowserSurfaceStable = useStableCallback(createBrowserSurface);
   const notionPageUrl = activeProject?.notionPageUrl;
+  const notionRootId = notionPageUrl
+    ? parseNotionProjectPageLink(notionPageUrl)?.pageId
+    : undefined;
+  const notionEnvironmentId = activeProject?.environmentId ?? null;
+  const notionProjectId = activeProject?.id;
+  const canPrepareNotion = useAtomValue(projectPrepareNotionAllowedAtom(notionEnvironmentId));
+  const prepareNotion = useAtomCommand(projectEnvironment.prepareNotion, { reportFailure: false });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- entering a Notion project warms its provider connection without blocking navigation
+  useEffect(() => {
+    if (
+      embedded ||
+      !canPrepareNotion ||
+      notionEnvironmentId === null ||
+      !notionProjectId ||
+      !notionRootId
+    ) {
+      return;
+    }
+    void prepareNotion({
+      environmentId: notionEnvironmentId,
+      input: { projectId: notionProjectId, rootPageId: notionRootId },
+    });
+  }, [
+    embedded,
+    canPrepareNotion,
+    notionEnvironmentId,
+    notionProjectId,
+    notionRootId,
+    prepareNotion,
+  ]);
   const openProjectNotionPageStable = useStableCallback(() => {
     if (activeThreadRef === null || notionPageUrl === undefined) return;
     void openProjectNotionPage({ threadRef: activeThreadRef, url: notionPageUrl, openPreview });

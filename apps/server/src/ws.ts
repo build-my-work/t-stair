@@ -4054,7 +4054,9 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.projectsCreateMindmap]: (input) => mindmapFiles.createEmpty(input),
         [WS_METHODS.projectsAppendNote]: (input) => projectNotes.append(input),
-        [WS_METHODS.projectsNotionChildren]: (input) => projectNotionNotes.children(input),
+        [WS_METHODS.projectsPrepareNotion]: (input) => projectNotionNotes.prepare(input),
+        [WS_METHODS.projectsNotionChildren]: (input) =>
+          projectNotionNotes.children(input, currentSessionId),
         [WS_METHODS.projectsSaveNotionNote]: (input) => projectNotionNotes.save(input),
         [WS_METHODS.projectsReadBook]: (input) => readerState.read(input),
         [WS_METHODS.projectsUpdateBook]: (input) => readerState.update(input),

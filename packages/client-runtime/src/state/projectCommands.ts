@@ -305,6 +305,10 @@ export function createProjectEnvironmentAtoms<R, E>(
       label: "environment-data:projects:append-note",
       tag: WS_METHODS.projectsAppendNote,
     }),
+    prepareNotion: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:prepare-notion",
+      tag: WS_METHODS.projectsPrepareNotion,
+    }),
     notionChildren: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:notion-children",
       tag: WS_METHODS.projectsNotionChildren,

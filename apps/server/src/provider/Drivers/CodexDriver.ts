@@ -7,7 +7,7 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { listConfiguredCodexNotionMcp, readCodexMcpServers } from "../CodexNotionMcp.ts";
+import { makeCodexNotionMcp } from "../CodexNotionMcp.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -47,11 +47,7 @@ import {
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import { applyCodexModelCatalog } from "../codexModelCatalog.ts";
-import type {
-  ProviderDriver,
-  ProviderInstance,
-  ProviderNotionMcpConnection,
-} from "@t3tools/provider-core/server/driver";
+import type { ProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
 import {
   mergeProviderInstanceEnvironment,
@@ -406,68 +402,21 @@ export const CodexDriver: ProviderDriver<
             ),
           );
 
-    const notionClient = () =>
+    const notionMcp = yield* makeCodexNotionMcp(
       withCodexAppServerClient({
         binaryPath: effectiveConfig.binaryPath,
         homePath: effectiveConfig.homePath,
         launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
         cwd: process.cwd(),
         environment: processEnv,
-      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
-    const notionError = (cause: unknown) =>
-      new ProviderDriverError({
-        driver: DRIVER_KIND,
-        instanceId,
-        detail: "Could not use the Codex Notion MCP connection.",
-        cause,
-      });
-    const listNotionMcpServers = Effect.fn("CodexDriver.listNotionMcpServers")(
-      function* () {
-        const { client } = yield* notionClient();
-        return yield* listConfiguredCodexNotionMcp(client);
-      },
-      Effect.scoped,
-      Effect.timeout("15 seconds"),
-      Effect.mapError(notionError),
-    );
-    const openNotionMcp = Effect.fn("CodexDriver.openNotionMcp")(
-      function* () {
-        const { client } = yield* notionClient();
-        const configured = yield* readCodexMcpServers(client);
-        const selected = (yield* listConfiguredCodexNotionMcp(client, configured)).find(
-          (server) => server.status === "authorized",
-        );
-        if (selected === undefined) return null;
-        // MCP calls require a thread id. The ephemeral thread never runs a model turn.
-        const { thread } = yield* client.request("thread/start", {
-          cwd: process.cwd(),
-          ephemeral: true,
-          sandbox: "read-only",
-          approvalPolicy: "never",
-          config: Object.fromEntries(
-            configured
-              .filter(([name]) => name !== selected.server)
-              .map(([name]) => [`mcp_servers.${name}.enabled`, false]),
-          ),
-        });
-        return {
-          call: (tool, args) =>
-            client
-              .request("mcpServer/tool/call", {
-                threadId: thread.id,
-                server: selected.server,
-                tool,
-                arguments: args,
-              })
-              .pipe(
-                Effect.map((result) => ({ ...result, isError: result.isError === true })),
-                Effect.timeout("15 seconds"),
-                Effect.mapError(notionError),
-              ),
-        } satisfies ProviderNotionMcpConnection;
-      },
-      Effect.timeout("20 seconds"),
-      Effect.mapError(notionError),
+      }).pipe(Effect.map(({ client }) => client)),
+      (cause) =>
+        new ProviderDriverError({
+          driver: DRIVER_KIND,
+          instanceId,
+          detail: "Could not use the Codex Notion MCP connection.",
+          cause,
+        }),
     );
 
     // Redemption spends account credit; serialize by the auth.json directory, keep one idempotency key
@@ -560,6 +509,7 @@ export const CodexDriver: ProviderDriver<
         Stream.debounce(Duration.millis(250)),
         Stream.runForEach(() =>
           codexHelper.invalidateAll.pipe(
+            Effect.andThen(notionMcp.invalidate),
             Effect.andThen(snapshot.refresh),
             Effect.ignoreCause({ log: true }),
           ),
@@ -577,8 +527,10 @@ export const CodexDriver: ProviderDriver<
       enabled,
       snapshot,
       snapshotForCwd,
-      listNotionMcpServers,
-      openNotionMcp,
+      invalidateCaches: notionMcp.invalidate,
+      listNotionMcpServers: notionMcp.list,
+      openNotionMcp: notionMcp.open,
+      invalidateNotionMcp: notionMcp.invalidate,
       consumeResetCredit,
       auth,
       orchestrationAdapter,

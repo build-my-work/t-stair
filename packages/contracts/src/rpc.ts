@@ -529,6 +529,7 @@ import {
   ProjectNotionChildrenInput,
   ProjectNotionChildrenResult,
   ProjectNotionNoteError,
+  ProjectPrepareNotionInput,
   ProjectSaveNotionNoteInput,
   ProjectSaveNotionNoteResult,
 } from "./notionNotes.ts";
@@ -549,6 +550,7 @@ export const WS_METHODS = {
   projectsWriteFile: "projects.writeFile",
   projectsCreateMindmap: "projects.createMindmap",
   projectsAppendNote: "projects.appendNote",
+  projectsPrepareNotion: "projects.prepareNotion",
   projectsNotionChildren: "projects.notionChildren",
   projectsSaveNotionNote: "projects.saveNotionNote",
   projectsReadBook: "projects.readBook",
@@ -1850,6 +1852,12 @@ const WsProjectsAppendNoteRpc = Rpc.make(WS_METHODS.projectsAppendNote, {
   error: Schema.Union([ProjectAppendNoteError, EnvironmentAuthorizationError]),
 });
 
+const WsProjectsPrepareNotionRpc = Rpc.make(WS_METHODS.projectsPrepareNotion, {
+  payload: ProjectPrepareNotionInput,
+  success: Schema.Void,
+  error: Schema.Union([ProjectNotionNoteError, EnvironmentAuthorizationError]),
+});
+
 const WsProjectsNotionChildrenRpc = Rpc.make(WS_METHODS.projectsNotionChildren, {
   payload: ProjectNotionChildrenInput,
   success: ProjectNotionChildrenResult,
@@ -2952,6 +2960,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsWriteFileRpc,
   WsProjectsCreateMindmapRpc,
   WsProjectsAppendNoteRpc,
+  WsProjectsPrepareNotionRpc,
   WsProjectsNotionChildrenRpc,
   WsProjectsSaveNotionNoteRpc,
   WsProjectsReadBookRpc,

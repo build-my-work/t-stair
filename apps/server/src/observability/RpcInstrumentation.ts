@@ -213,6 +213,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.projectsWriteFile]: "workspace",
   [WS_METHODS.projectsCreateMindmap]: "workspace",
   [WS_METHODS.projectsAppendNote]: "workspace",
+  [WS_METHODS.projectsPrepareNotion]: "workspace",
   [WS_METHODS.projectsNotionChildren]: "workspace",
   [WS_METHODS.projectsSaveNotionNote]: "workspace",
   [WS_METHODS.projectsReadBook]: "workspace",

@@ -67,6 +67,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadsMoveWorkspace]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsAppendNote]: AuthFilesystemWriteScope,
+  [WS_METHODS.projectsPrepareNotion]: AuthProvidersManageScope,
   [WS_METHODS.projectsNotionChildren]: AuthProvidersManageScope,
   [WS_METHODS.projectsSaveNotionNote]: AuthProvidersManageScope,
   [WS_METHODS.projectsCreateMindmap]: AuthFilesystemWriteScope,

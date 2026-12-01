@@ -22988,5 +22988,6 @@
   "a3f062d842ae1d14": "Notion page",
   "d5773842be8723ee": "Enter a full Notion page link.",
   "adb58cd643c2385b": "Clear the link and save to unlink the page.",
-  "56c5bcd6f50704ad": "Could not save the Notion page"
+  "56c5bcd6f50704ad": "Could not save the Notion page",
+  "fe4931ac00cf548b": "Reload the Notion page list to continue."
 }
