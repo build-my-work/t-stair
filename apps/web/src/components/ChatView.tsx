@@ -86,6 +86,7 @@ import {
   ProviderInstanceId,
   type ServerProvider,
   type ScopedThreadRef,
+  type StairQuote,
   type ThreadId,
   ProviderInteractionMode,
   resolveIdleCompaction,
@@ -324,7 +325,7 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
-import { useSideChat } from "./chat/useSideChat";
+import { type SideChatMessage, useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
 import { useRemoteOpenState } from "~/remoteOpen";
@@ -3026,13 +3027,10 @@ export default function ChatView(props: ChatViewProps) {
   // A delegated task is a remote thread's subagent.
   const isSubagentThread =
     activeThread?.lineage.relationshipToParent === "subagent" || delegatedFrom !== null;
+  const isMainChat = !embedded && activeThread?.lineage.sideChat !== true && !isSubagentThread;
   // Side chats do not nest or start from subagents, and older servers would fork a listed thread.
   const sideChatsOffered =
-    !embedded &&
-    canOperateThread &&
-    activeThread?.lineage.sideChat !== true &&
-    !isSubagentThread &&
-    serverConfig?.environment.capabilities.sideChats === true;
+    isMainChat && canOperateThread && serverConfig?.environment.capabilities.sideChats === true;
   const sideChat = useSideChat({
     threadRef: sideChatsOffered && isServerThread ? activeThreadRef : null,
     readSettings: () => ({
@@ -3072,7 +3070,14 @@ export default function ChatView(props: ChatViewProps) {
                 : null;
   const openSideChatStable = useStableCallback(() => void sideChat.open());
   const openSurfaceInMainView = useOpenSurfaceInMainView(activeThreadRef);
-  const sendSideChatStable = useStableCallback(sideChat.open);
+  const sendSideChatStable = useStableCallback((message: SideChatMessage | undefined) =>
+    sideChat.open(message === undefined ? undefined : { message }),
+  );
+  const askInSideChatStable = useStableCallback((quote: StairQuote) => {
+    void sideChat.open({ quote });
+  });
+  const askInSideChat =
+    sideChat.available && sideChatDisabledReason === null ? askInSideChatStable : null;
   const { onConfirmRevertStable, onForkFromRunStable, onRevertTimelineTurnStable } =
     useTimelineRewind({
       environmentId,
@@ -3683,6 +3688,7 @@ export default function ChatView(props: ChatViewProps) {
                   citationRequest={citationRequest}
                   citationHistory={citationHistory}
                   onCiteAssistantText={citeAssistantTextStable}
+                  onAskInSideChat={isMainChat ? askInSideChat : undefined}
                   onReplyToResponse={replyToResponseStable}
                   {...(activeProject && !runsOutsideHostCheckout
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }

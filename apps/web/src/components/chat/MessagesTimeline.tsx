@@ -20,6 +20,7 @@ import {
   type OrchestrationV2TurnItem,
   type RunAttemptId,
   type ServerProviderSkill,
+  type StairQuote,
   type RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -244,6 +245,8 @@ interface MessagesTimelineProps {
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
+  /** Null for a main chat that cannot start a side chat. Omit for other timelines. */
+  onAskInSideChat?: ((quote: StairQuote) => void) | null | undefined;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
@@ -370,6 +373,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   citationRequest = null,
   citationHistory = CITED_HISTORY_LOADING,
   onCiteAssistantText,
+  onAskInSideChat,
   onReplyToResponse,
   isWorking,
   syncing = false,
@@ -1497,6 +1501,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 viewport={timelineViewportElement}
                 threadRef={citationThreadRef}
                 onCite={onCiteAssistantText}
+                onAskInSideChat={onAskInSideChat}
               />
             ) : null}
             <LegendList<MessagesTimelineRow>

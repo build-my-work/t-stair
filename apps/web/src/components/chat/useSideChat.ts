@@ -1,7 +1,7 @@
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
-import type { ModelSelection, RuntimeMode, ScopedThreadRef } from "@t3tools/contracts";
+import type { ModelSelection, RuntimeMode, ScopedThreadRef, StairQuote } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
 import {
@@ -12,6 +12,8 @@ import {
 import { useRef } from "react";
 
 import { newMessageId, newThreadId } from "~/lib/utils";
+import { requestSideChatComposerFocus } from "~/lib/workspaceFocus";
+import { addQuoteToComposer } from "~/stair/selection";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -25,11 +27,11 @@ export type SideChatMessage = Pick<
   "text" | "attachments" | "context"
 > & { readonly titleSeed: string };
 
+type SideChatContent = { readonly message: SideChatMessage } | { readonly quote: StairQuote };
+
 /**
- * Starts side chats from `threadRef`, or offers none when it is null. `open` forks the
- * thread's latest stable point, sends `message` there with `readSettings()`, the parent
- * composer's settings, and shows the tab. It resolves false when the side chat did not
- * start, or another one is still starting.
+ * Forks the parent's latest stable point and opens the tab, optionally with a
+ * first message or a quotation in the draft.
  */
 export function useSideChat(input: {
   readonly threadRef: ScopedThreadRef | null;
@@ -56,7 +58,7 @@ export function useSideChat(input: {
     const error = squashAtomCommandFailure(failure);
     input.onError(thrownErrorMessage(error, m) ?? fallback);
   };
-  const start = async (threadRef: ScopedThreadRef, message: SideChatMessage | undefined) => {
+  const start = async (threadRef: ScopedThreadRef, content: SideChatContent | undefined) => {
     const { runtimeMode, modelSelection } = input.readSettings();
     const targetThreadId = newThreadId();
     const fork = await forkSideChat({
@@ -97,14 +99,15 @@ export function useSideChat(input: {
         return false;
       }
     }
+    const hasQuote = content && "quote" in content;
     // Send before showing the tab: closing a tab whose side chat has no run deletes it.
-    if (message) {
-      const { titleSeed, ...content } = message;
+    if (content && "message" in content) {
+      const { titleSeed, ...message } = content.message;
       const turn = await startThreadTurn({
         environmentId: threadRef.environmentId,
         input: {
           threadId: targetThreadId,
-          message: { messageId: newMessageId(), role: "user", ...content },
+          message: { messageId: newMessageId(), role: "user", ...message },
           ...(modelSelection === undefined ? {} : { modelSelection }),
           titleSeed,
           runtimeMode,
@@ -117,17 +120,24 @@ export function useSideChat(input: {
         discard();
         return false;
       }
-    } else if (modelSelection !== undefined) {
-      useComposerDraftStore.getState().setModelSelection(targetRef, modelSelection);
+    } else {
+      if (hasQuote && !addQuoteToComposer(targetRef, content.quote)) {
+        discard();
+        return false;
+      }
+      if (modelSelection !== undefined) {
+        useComposerDraftStore.getState().setModelSelection(targetRef, modelSelection);
+      }
     }
     useRightPanelStore.getState().openThread(threadRef, targetThreadId);
+    if (hasQuote) requestSideChatComposerFocus(targetThreadId);
     return true;
   };
-  const open = async (message?: SideChatMessage) => {
+  const open = async (content?: SideChatContent) => {
     const { threadRef } = input;
     if (!threadRef || pendingRef.current) return false;
     pendingRef.current = true;
-    return start(threadRef, message).finally(() => {
+    return start(threadRef, content).finally(() => {
       pendingRef.current = false;
     });
   };

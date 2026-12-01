@@ -3,12 +3,14 @@ import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   MessageId,
   type AssistantCitation,
+  type ContextMenuItem,
   type ScopedThreadRef,
+  type StairQuote,
   type StairQuoteAction,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { EllipsisIcon, QuoteIcon } from "lucide-react";
-import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type MouseEvent, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   captureAssistantTextSelection,
@@ -22,7 +24,7 @@ import {
 } from "~/lib/selectionActions";
 import { Button } from "../ui/button";
 import { BackgroundThreadContext } from "./backgroundThread";
-import { requestSelection } from "~/stair/selection";
+import { createSelectionQuote, requestSelection } from "~/stair/selection";
 import { readThreadShell } from "~/state/entities";
 import { projectNoteAppendAllowedAtom } from "~/state/projects";
 import { ensureLocalApi } from "~/localApi";
@@ -33,10 +35,12 @@ export function AssistantSelectionToolbar({
   viewport,
   threadRef,
   onCite,
+  onAskInSideChat,
 }: {
   viewport: HTMLElement | null;
   threadRef: ScopedThreadRef;
   onCite: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean;
+  onAskInSideChat?: ((quote: StairQuote) => void) | null | undefined;
 }) {
   const [selection, setSelection] = useState<{
     requestId: string;
@@ -206,28 +210,57 @@ export function AssistantSelectionToolbar({
     dismiss();
     return true;
   };
+  const quoteSource = (): StairQuote["source"] => ({
+    kind: "chat",
+    ...(selection.userMessage ? { role: "user" as const } : {}),
+    threadId: threadRef.threadId,
+    messageId: selection.citation.messageId,
+    title: (readThreadShell(threadRef)?.title ?? "").slice(0, 200),
+    selector: {
+      start: selection.citation.start,
+      end: selection.citation.end,
+      prefix: selection.citation.prefix,
+      suffix: selection.citation.suffix,
+    },
+  });
   const keepQuotation = (action: StairQuoteAction) => {
     if (tooLong) return;
     requestSelection(
       threadRef,
-      {
-        kind: "chat",
-        ...(selection.userMessage ? { role: "user" as const } : {}),
-        threadId: threadRef.threadId,
-        messageId: selection.citation.messageId,
-        title: (readThreadShell(threadRef)?.title ?? "").slice(0, 200),
-        selector: {
-          start: selection.citation.start,
-          end: selection.citation.end,
-          prefix: selection.citation.prefix,
-          suffix: selection.citation.suffix,
-        },
-      },
+      quoteSource(),
       selection.citation.text,
       action,
       selection.requestId,
     );
     dismiss();
+  };
+  const askInSideChat = () => {
+    if (tooLong || !onAskInSideChat) return;
+    const quote = createSelectionQuote(threadRef, quoteSource(), selection.citation.text);
+    if (quote === null) return;
+    onAskInSideChat(quote);
+    window.getSelection()?.removeAllRanges();
+    dismiss();
+  };
+  const showChatDestinations = onAskInSideChat === undefined;
+  const openQuotationMenu = (event: MouseEvent<HTMLButtonElement>) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const { contextMenu } = ensureLocalApi();
+    const items: ContextMenuItem<StairQuoteAction>[] = [];
+    if (showChatDestinations) {
+      items.push(
+        { id: "choose-chat", label: gt("Add to another chat…") },
+        { id: "new-chat", label: gt("New Chat") },
+      );
+    }
+    if (canAppend) {
+      items.push({ id: "choose-note", label: gt("Choose note file…") });
+    }
+    void contextMenu
+      .show(items, { x: bounds.left, y: bounds.bottom }, contextMenuSourceOf(event))
+      .then((action) => {
+        if (action) keepQuotation(action);
+      });
   };
   return createPortal(
     <div
@@ -266,6 +299,11 @@ export function AssistantSelectionToolbar({
             ? gt("Add Chat")
             : gt("Cite", { $context: "verb, button that quotes the selected text" })}
       </Button>
+      {onAskInSideChat ? (
+        <Button type="button" size="xs" variant="glass" disabled={tooLong} onClick={askInSideChat}>
+          {gt("Ask in side chat")}
+        </Button>
+      ) : null}
       {canAppend ? (
         <Button
           type="button"
@@ -277,33 +315,18 @@ export function AssistantSelectionToolbar({
           {gt("Add Note")}
         </Button>
       ) : null}
-      <Button
-        type="button"
-        size="icon-xs"
-        variant="glass"
-        disabled={tooLong}
-        aria-label={gt("More quotation actions")}
-        onClick={(event) => {
-          const bounds = event.currentTarget.getBoundingClientRect();
-          void ensureLocalApi()
-            .contextMenu.show(
-              [
-                { id: "choose-chat", label: gt("Add to another chat…") },
-                { id: "new-chat", label: gt("New Chat") },
-                ...(canAppend
-                  ? [{ id: "choose-note" as const, label: gt("Choose note file…") }]
-                  : []),
-              ],
-              { x: bounds.left, y: bounds.bottom },
-              contextMenuSourceOf(event),
-            )
-            .then((action) => {
-              if (action) keepQuotation(action);
-            });
-        }}
-      >
-        <EllipsisIcon aria-hidden="true" />
-      </Button>
+      {showChatDestinations || canAppend ? (
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="glass"
+          disabled={tooLong}
+          aria-label={gt("More quotation actions")}
+          onClick={openQuotationMenu}
+        >
+          <EllipsisIcon aria-hidden="true" />
+        </Button>
+      ) : null}
     </div>,
     document.body,
   );

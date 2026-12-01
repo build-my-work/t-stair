@@ -169,13 +169,11 @@ export async function appendSelectionNote(
   return null;
 }
 
-export function requestSelection(
+export function createSelectionQuote(
   thread: ScopedThreadRef,
   source: StairQuote["source"],
   text: string,
-  action: QuoteAction,
-  requestId: string,
-): void {
+): StairQuote | null {
   const project = readSelectionProject(thread);
   if (project === null) {
     toastManager.add({
@@ -183,7 +181,7 @@ export function requestSelection(
       title: m(msg("The source project is unavailable.")),
       description: text.slice(0, STAIR_QUOTE_MAX_CHARS),
     });
-    return;
+    return null;
   }
   const quote = {
     environmentId: thread.environmentId,
@@ -198,8 +196,20 @@ export function requestSelection(
       title: m(msg("The selection could not be saved.")),
       description: text.slice(0, STAIR_QUOTE_MAX_CHARS),
     });
-    return;
+    return null;
   }
+  return quote;
+}
+
+export function requestSelection(
+  thread: ScopedThreadRef,
+  source: StairQuote["source"],
+  text: string,
+  action: QuoteAction,
+  requestId: string,
+): void {
+  const quote = createSelectionQuote(thread, source, text);
+  if (quote === null) return;
   if (action === "chat") {
     if (addQuoteToComposer(thread, quote)) {
       toastManager.add({ type: "success", title: m(msg("Selection added to composer")) });
