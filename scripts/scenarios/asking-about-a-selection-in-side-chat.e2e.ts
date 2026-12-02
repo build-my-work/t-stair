@@ -103,6 +103,7 @@ test(
     const pane = browser.locator("[data-side-chat-pane]");
     const sideComposer = browser.locator('[data-side-chat-pane] [data-testid="composer-editor"]');
     await expect(sideComposer.getByText(excerpt, { exact: true })).toBeVisible();
+    const openedSideChat = await pane.getAttribute("data-side-chat-pane");
     expect(await browser.evaluate(() => window.getSelection()?.toString() ?? "")).toBe(
       laterExcerpt,
     );
@@ -110,6 +111,8 @@ test(
     await app.screenshot("selection-retained-after-side-chat-opens");
     await askInSideChat.tap();
     await expect(sideComposer.getByText(laterExcerpt, { exact: true })).toBeVisible();
+    expect(await pane.getAttribute("data-side-chat-pane")).toBe(openedSideChat);
+    await expect(sideComposer.getByText(excerpt, { exact: true })).toBeVisible();
     await expect(sideComposer).toBeFocused();
     await expect(mainComposer).toContainText(mainDraft);
     await expect(sideComposer).not.toContainText(mainDraft);
@@ -123,5 +126,12 @@ test(
     await expect(sent).toContainText(laterExcerpt);
     await expect(pane.getByText(source, { exact: true })).toBeVisible();
     await expect(mainComposer).toContainText(mainDraft);
+
+    await screen.getByRole("button", "Toggle right panel", { exact: true }).tap();
+    await expect(pane).not.toBeVisible();
+    await selectExcerpt(excerpt);
+    await askInSideChat.tap();
+    await expect(sideComposer.getByText(excerpt, { exact: true })).toBeVisible();
+    expect(await pane.getAttribute("data-side-chat-pane")).not.toBe(openedSideChat);
   },
 );

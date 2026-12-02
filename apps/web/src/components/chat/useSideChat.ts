@@ -27,7 +27,7 @@ import { newMessageId, newThreadId, randomUUID } from "~/lib/utils";
 import { addQuoteToComposer } from "~/stair/selection";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { readThreadShell, waitForThreadShell } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -46,13 +46,29 @@ export interface SideChatQuoteRequest {
 }
 
 /** What a new side chat starts with: a message it sends, or a prompt left unsent in its composer. */
-type SideChatStart = { readonly message?: SideChatMessage; readonly draft?: string; readonly quoteRequest?: SideChatQuoteRequest };
+type SideChatStart = { readonly message?: SideChatMessage; readonly quoteRequest?: SideChatQuoteRequest };
+
+function readActiveSideChat(parentRef: ScopedThreadRef): ScopedThreadRef | null {
+  const surface = selectActiveRightPanelSurface(
+    useRightPanelStore.getState().byThreadKey,
+    parentRef,
+  );
+  if (surface?.kind !== "thread") return null;
+  const target = scopeThreadRef(parentRef.environmentId, surface.threadId);
+  const shell = readThreadShell(target);
+  if (
+    shell?.lineage.sideChat !== true ||
+    shell.lineage.parentThreadId !== parentRef.threadId ||
+    shell.archivedAt !== null ||
+    shell.deletedAt !== null
+  )
+    return null;
+  return target;
+}
 
 /**
- * Starts side chats from `threadRef`, or offers none when it is null. `open` forks the thread,
- * sends `message` with `readSettings()` and shows the tab; it resolves false when the side chat did
- * not start. `openDraft` leaves `draft` unsent in the side chat's composer instead, and returns false
- * at once when another side chat is still starting, so the caller can keep what it would have sent.
+ * Adds a quotation to the active side chat when available. Otherwise forks
+ * the parent's latest stable point and opens the new tab.
  */
 export function useSideChat(input: {
   readonly threadRef: ScopedThreadRef | null;
@@ -84,7 +100,7 @@ export function useSideChat(input: {
     content: SideChatStart,
     reuseUnconfirmed = true,
   ): Promise<boolean> => {
-    const { message, draft } = content;
+    const { message } = content;
     const { runtimeMode, modelSelection } = input.readSettings();
     const reused = reuseUnconfirmed
       ? unconfirmedForks.readReusable(threadRef, (targetThreadId) =>
@@ -179,7 +195,6 @@ export function useSideChat(input: {
       }
       const drafts = useComposerDraftStore.getState();
       if (modelSelection !== undefined) drafts.setModelSelection(targetRef, modelSelection);
-      if (draft !== undefined) drafts.setPrompt(targetRef, draft);
     }
     useRightPanelStore.getState().openThread(threadRef, targetThreadId);
     quoteRequest?.onOpened(targetThreadId);
@@ -187,7 +202,17 @@ export function useSideChat(input: {
   };
   const begin = async (content: SideChatStart) => {
     const { threadRef } = input;
-    if (!threadRef || pendingRef.current) return false;
+    if (!threadRef) return false;
+    const { quoteRequest } = content;
+    if (quoteRequest) {
+      const target = readActiveSideChat(threadRef);
+      if (target) {
+        if (!addQuoteToComposer(target, quoteRequest.quote)) return false;
+        quoteRequest.onOpened(target.threadId);
+        return true;
+      }
+    }
+    if (pendingRef.current) return false;
     pendingRef.current = true;
     return start(threadRef, content).finally(() => {
       pendingRef.current = false;
@@ -197,10 +222,5 @@ export function useSideChat(input: {
     available: input.threadRef !== null,
     open: useStableCallback((message?: SideChatMessage) => begin(message ? { message } : {})),
     openQuote: useStableCallback((quoteRequest: SideChatQuoteRequest) => begin({ quoteRequest })),
-    openDraft: useStableCallback((draft: string) => {
-      if (!input.threadRef || pendingRef.current) return false;
-      void begin({ draft });
-      return true;
-    }),
   };
 }
