@@ -21,7 +21,7 @@ import { newMessageId, newThreadId } from "~/lib/utils";
 import { addQuoteToComposer } from "~/stair/selection";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { readThreadShell, waitForThreadShell } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -39,9 +39,27 @@ export interface SideChatQuoteRequest {
 
 type SideChatContent = { readonly message: SideChatMessage } | SideChatQuoteRequest;
 
+function readActiveSideChat(parentRef: ScopedThreadRef): ScopedThreadRef | null {
+  const surface = selectActiveRightPanelSurface(
+    useRightPanelStore.getState().byThreadKey,
+    parentRef,
+  );
+  if (surface?.kind !== "thread") return null;
+  const target = scopeThreadRef(parentRef.environmentId, surface.threadId);
+  const shell = readThreadShell(target);
+  if (
+    shell?.lineage.sideChat !== true ||
+    shell.lineage.parentThreadId !== parentRef.threadId ||
+    shell.archivedAt !== null ||
+    shell.deletedAt !== null
+  )
+    return null;
+  return target;
+}
+
 /**
- * Forks the parent's latest stable point and opens the tab, optionally with a
- * first message or a quotation in the draft.
+ * Adds a quotation to the active side chat when available. Otherwise forks
+ * the parent's latest stable point and opens the new tab.
  */
 export function useSideChat(input: {
   readonly threadRef: ScopedThreadRef | null;
@@ -109,7 +127,7 @@ export function useSideChat(input: {
         return false;
       }
     }
-    const hasQuote = content && "quote" in content;
+    const quoteRequest = content && "quote" in content ? content : undefined;
     // Send before showing the tab: closing a tab whose side chat has no run deletes it.
     if (content && "message" in content) {
       const { titleSeed, ...message } = content.message;
@@ -131,7 +149,7 @@ export function useSideChat(input: {
         return false;
       }
     } else {
-      if (hasQuote && !addQuoteToComposer(targetRef, content.quote)) {
+      if (quoteRequest && !addQuoteToComposer(targetRef, quoteRequest.quote)) {
         discard();
         return false;
       }
@@ -140,12 +158,21 @@ export function useSideChat(input: {
       }
     }
     useRightPanelStore.getState().openThread(threadRef, targetThreadId);
-    if (hasQuote) content.onOpened(targetThreadId);
+    quoteRequest?.onOpened(targetThreadId);
     return true;
   };
   const open = async (content?: SideChatContent) => {
     const { threadRef } = input;
-    if (!threadRef || pendingRef.current) return false;
+    if (!threadRef) return false;
+    if (content && "quote" in content) {
+      const target = readActiveSideChat(threadRef);
+      if (target) {
+        if (!addQuoteToComposer(target, content.quote)) return false;
+        content.onOpened(target.threadId);
+        return true;
+      }
+    }
+    if (pendingRef.current) return false;
     pendingRef.current = true;
     return start(threadRef, content).finally(() => {
       pendingRef.current = false;

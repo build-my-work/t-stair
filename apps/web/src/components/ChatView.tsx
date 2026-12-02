@@ -324,7 +324,7 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
-import { type SideChatMessage, type SideChatQuoteRequest, useSideChat } from "./chat/useSideChat";
+import { type SideChatMessage, useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
 import { useRemoteOpenState } from "~/remoteOpen";
@@ -3074,11 +3074,8 @@ export default function ChatView(props: ChatViewProps) {
   const sendSideChatStable = useStableCallback((message: SideChatMessage | undefined) =>
     sideChat.open(message === undefined ? undefined : { message }),
   );
-  const askInSideChatStable = useStableCallback((request: SideChatQuoteRequest) => {
-    void sideChat.open(request);
-  });
   const askInSideChat =
-    sideChat.available && sideChatDisabledReason === null ? askInSideChatStable : null;
+    sideChat.available && sideChatDisabledReason === null ? sideChat.open : null;
   const { onConfirmRevertStable, onForkFromRunStable, onRevertTimelineTurnStable } =
     useTimelineRewind({
       environmentId,
