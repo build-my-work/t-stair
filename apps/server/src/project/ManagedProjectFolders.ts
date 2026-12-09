@@ -3,6 +3,7 @@ import {
   GitCommandError,
   type GitManagerServiceError,
   type ProjectCreateNewInput,
+  type ProjectScript,
   ProjectId,
   type ThreadId,
   VcsProcessSpawnError,
@@ -125,7 +126,9 @@ export class ManagedProjectFolders extends Context.Service<
     }) => Effect.Effect<Option.Option<string>, ScratchFolderError>;
     readonly namedProjectsRoot: string;
     /** Removes failed/cancelled creations' folders only while no project owns them. */
-    readonly createNamedProject: (input: ProjectCreateNewInput) => Effect.Effect<
+    readonly createNamedProject: (
+      input: ProjectCreateNewInput & { readonly scripts?: readonly ProjectScript[] },
+    ) => Effect.Effect<
       {
         readonly projectId: ProjectId;
         readonly workspaceRoot: string;
