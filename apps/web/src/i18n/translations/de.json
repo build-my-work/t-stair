@@ -3142,6 +3142,7 @@
   "b3036052b23a9f21": "Der Link konnte nicht geöffnet werden",
   "d504f8f37caf6483": "Verbinde {label} neu, um die Anbieter einzurichten.",
   "c8380bf9638c2156": "Verbinde eine Umgebung, um ihre Anbieter einzurichten.",
+  "98624634cd9dde73": "Verbinde eine Umgebung, um ihre Skills zu verwalten.",
   "8c1bb7953bdeb59b": "{title} braucht eine passende Umgebung. Wähle eine, um fortzufahren.",
   "c83f08486162e679": "{title} braucht eine passende Umgebung. Verbinde oder aktualisiere eine Umgebung, um fortzufahren.",
   "93723f58bafe1568": "{title} ist für das ausgewählte Ziel nicht verfügbar. Wähle den zugehörigen Bereich, um fortzufahren.",
@@ -10804,6 +10805,105 @@
     },
     " dieses Gateway ist."
   ],
+  "1a329bd2ca26fb45": [
+    "Skills für ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " installieren"
+  ],
+  "23012fd08feee4f7": [
+    "In ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " installieren"
+  ],
+  "5de2a8d6e5c5b010": [
+    "Das Verzeichnis wird mit ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " geteilt."
+  ],
+  "138e802115e6143c": "Der installierte Skill enthält lokale Änderungen.",
+  "908ce6188baafad6": "Paketvorschau",
+  "604c85cb56f3dc06": "Paketdateien",
+  "52018eda13cc365a": "Die ausgewählten vorhandenen Skills ersetzen und alle lokalen Änderungen verwerfen.",
+  "6ab05d286639293e": "Wird installiert…",
+  "b848773fd942cc02": "Installieren",
+  "734c0fead66883d0": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " deinstallieren?"
+  ],
+  "88c2cfc043d17186": [
+    "Den Skill unter ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " entfernen."
+  ],
+  "0c525a2559fbc38a": "Dieser Skill enthält lokale Änderungen. Bei der Deinstallation gehen sie verloren.",
+  "2ffc8187f6bf8fb5": "Wird deinstalliert…",
+  "cc0e82d6578ff61e": "Deinstallieren",
+  "8e96e844c031d3e0": "Plugin",
+  "7be728147c94a8c3": "Nur für den Agenten",
+  "2f5886caefeab395": "Lokaler Import",
+  "02bd26040ffa1045": "Installiert, Agent hat den Skill noch nicht erkannt",
+  "cf8f047af66d3142": "Skill-Katalog",
+  "bdf6c42581fca429": "Skills suchen",
+  "700218bcfd9dfc4d": "URL des GitHub-Repositorys oder Skills",
+  "4cac1e605831ab0a": "Dieser Skill ist auf dem neuesten Stand.",
+  "15f702d71e7f4606": "Der Skill konnte nicht vorbereitet werden.",
+  "609605b149c82d4d": "Agent-Instanz",
+  "606533d02d2b2cf5": "Agent auswählen",
+  "2faf7c1f44204b56": "Installationsbereich für Skills",
+  "eb5724e64c10f471": "Skills des Agenten werden gesucht…",
+  "2cae090776c95c35": "Dieser Agent meldet keine Skills in diesem Bereich.",
+  "101db0f3cd98abd8": "Nach Updates suchen",
+  "d05f56d2129e990b": "Suchen",
+  "74d30d60822d04a6": "Importvorschau",
+  "f36e508582ebf66f": "ZIP importieren",
+  "cf92a421eb9ca988": "Ordner importieren",
+  "20bc05b1fd7d65ca": "Der Katalog konnte nicht geladen werden.",
+  "32f5d1195f62e8f7": [
+    "Für ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " installiert"
+  ],
+  "149fb21e0893abbf": [
+    "Für ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " installieren"
+  ],
+  "c88e9c341cc86c19": "Katalog wird geladen…",
+  "38d6dc04354bcbd7": "Gib mindestens zwei Zeichen ein.",
+  "28033b3d8562fb2a": "Keine Skills gefunden.",
+  "5c174688fdb31c00": "Installiert",
+  "1b483159a62f8f71": "Marktplatz",
+  "53aa9d1471a982c5": "Persönlich",
+  "84d882564d199f7d": "Für diesen Agenten ist die Installation in diesem Bereich nicht verfügbar.",
+  "4a51177c142ef9e7": "Skill-Vorschau wird vorbereitet…",
   "d6152c288ef31ce7": "Snapshots werden geprüft…",
   "03ba037132fb5daa": "Auf dieser Plattform nicht unterstützt.",
   "1029a97ff56a15ed": "Schalte das ein, um Snapshots einzurichten.",
@@ -12222,6 +12322,7 @@
   "dd95128501e22145": "Aufblitzen bei Aufnahme",
   "9f5280c955132ee1": "Aufnahmeanimationen",
   "f8d32e19131fd5b3": "agenten cli codex claude cursor grok fx kiro opencode antigravity google anmelden abmelden installieren abonnement instanzen authentifizierung api-schlüssel modelle konfiguration binärdatei pfad konfigurationsverzeichnis codex_home shadow home endpunkt argumente umgebungsvariablen anzeigename akzentfarbe benutzerdefiniert favorit ausgeblendet automatisch komprimieren native sitzungen import fortsetzen",
+  "80fe979a7e09dd71": "installierte Skills Skill-Marktplatz skills.sh EduHub GitHub Import",
   "ad371af21e5b4b01": "Nutzungsanbieter",
   "9d9d31a4f3d5ff69": "nutzungsquellen CLIProxyAPI cli proxy hub kontingent abonnement limits verwaltung schlüssel hinzufügen entfernen",
   "d65fa0946585b245": "Textgeneratoren",

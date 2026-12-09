@@ -57,6 +57,7 @@ import {
   codexHomeLaunchArgs,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
+  makeCodexSkillDirectory,
 } from "./CodexHomeLayout.ts";
 import { makeManagedCodexProvider } from "./CodexManagedProvider.ts";
 import { codexUsageReader } from "./codexUsage.ts";
@@ -193,6 +194,7 @@ export const CodexDriver: ProviderDriver<
       yield* HostProcess.Environment,
     );
     const environmentHome = processEnv.CODEX_HOME;
+    const skillDirectory = yield* makeCodexSkillDirectory(processEnv);
     const homeConfig =
       !config.homePath.trim() && environmentHome?.trim()
         ? { ...config, homePath: environmentHome }
@@ -448,6 +450,7 @@ export const CodexDriver: ProviderDriver<
       enabled,
       snapshot,
       snapshotForCwd,
+      skillDirectory,
       invalidateCaches: notionMcp.invalidate,
       listNotionMcpServers: notionMcp.list,
       openNotionMcp: notionMcp.open,

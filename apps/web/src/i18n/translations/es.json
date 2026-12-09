@@ -3141,6 +3141,7 @@
   "b3036052b23a9f21": "No se pudo abrir el enlace",
   "d504f8f37caf6483": "Vuelve a conectar {label} para configurar sus proveedores.",
   "c8380bf9638c2156": "Conecta un entorno para configurar sus proveedores.",
+  "98624634cd9dde73": "Conecta un entorno para gestionar sus skills.",
   "8c1bb7953bdeb59b": "{title} requiere un entorno compatible. Elige uno para continuar.",
   "c83f08486162e679": "{title} requiere un entorno compatible. Conecta o actualiza un entorno para continuar.",
   "93723f58bafe1568": "{title} no está disponible para el destino seleccionado. Elige el ámbito al que pertenece para continuar.",
@@ -10801,6 +10802,102 @@
     },
     " es este gateway."
   ],
+  "1a329bd2ca26fb45": [
+    "Instalar skills para ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "23012fd08feee4f7": [
+    "Instalar en ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "5de2a8d6e5c5b010": [
+    "El directorio se comparte con ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "138e802115e6143c": "El skill instalado tiene cambios locales.",
+  "908ce6188baafad6": "Vista previa del paquete",
+  "604c85cb56f3dc06": "Archivos del paquete",
+  "52018eda13cc365a": "Reemplazar los skills existentes seleccionados y descartar todos los cambios locales.",
+  "6ab05d286639293e": "Instalando…",
+  "b848773fd942cc02": "Instalar",
+  "734c0fead66883d0": [
+    "¿Desinstalar ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "?"
+  ],
+  "88c2cfc043d17186": [
+    "Quitar el skill de ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "0c525a2559fbc38a": "Este skill tiene cambios locales. Se perderán al desinstalarlo.",
+  "2ffc8187f6bf8fb5": "Desinstalando…",
+  "cc0e82d6578ff61e": "Desinstalar",
+  "8e96e844c031d3e0": "Complemento",
+  "7be728147c94a8c3": "Solo el agente",
+  "2f5886caefeab395": "Importación local",
+  "02bd26040ffa1045": "Instalado, pendiente de que el agente lo detecte",
+  "cf8f047af66d3142": "Catálogo de skills",
+  "bdf6c42581fca429": "Buscar skills",
+  "700218bcfd9dfc4d": "URL del repositorio de GitHub o del skill",
+  "4cac1e605831ab0a": "Este skill está actualizado.",
+  "15f702d71e7f4606": "No se pudo preparar este skill.",
+  "609605b149c82d4d": "Instancia del agente",
+  "606533d02d2b2cf5": "Seleccionar un agente",
+  "2faf7c1f44204b56": "Ámbito de instalación de skills",
+  "eb5724e64c10f471": "Buscando los skills del agente…",
+  "2cae090776c95c35": "Este agente no ha detectado skills en este ámbito.",
+  "101db0f3cd98abd8": "Buscar actualizaciones",
+  "d05f56d2129e990b": "Buscar",
+  "74d30d60822d04a6": "Vista previa de la importación",
+  "f36e508582ebf66f": "Importar ZIP",
+  "cf92a421eb9ca988": "Importar carpeta",
+  "20bc05b1fd7d65ca": "No se pudo cargar este catálogo.",
+  "32f5d1195f62e8f7": [
+    "Instalado para ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "149fb21e0893abbf": [
+    "Instalar para ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "c88e9c341cc86c19": "Cargando catálogo…",
+  "38d6dc04354bcbd7": "Introduce al menos dos caracteres.",
+  "28033b3d8562fb2a": "No se encontraron skills.",
+  "5c174688fdb31c00": "Instalados",
+  "1b483159a62f8f71": "Mercado",
+  "53aa9d1471a982c5": "Personal",
+  "84d882564d199f7d": "La instalación no está disponible para este agente en este ámbito.",
+  "4a51177c142ef9e7": "Preparando la vista previa del skill…",
   "d6152c288ef31ce7": "Comprobando capturas…",
   "03ba037132fb5daa": "No compatible con esta plataforma.",
   "1029a97ff56a15ed": "Actívalo para configurar las capturas.",
@@ -12215,6 +12312,7 @@
   "dd95128501e22145": "Destello de captura",
   "9f5280c955132ee1": "Animaciones de captura",
   "f8d32e19131fd5b3": "agentes cli codex claude cursor grok fx kiro opencode antigravity google iniciar sesión cerrar sesión instalar suscripción instancias autenticación clave de api modelos configuración binario ruta directorio de configuración codex_home shadow home endpoint argumentos variables de entorno nombre visible color de acento personalizado favorito oculto compactación automática sesiones nativas importar reanudar",
+  "80fe979a7e09dd71": "skills instalados mercado de skills skills.sh EduHub GitHub importar",
   "ad371af21e5b4b01": "Proveedores de uso",
   "9d9d31a4f3d5ff69": "fuentes de uso CLIProxyAPI proxy de CLI hub cuota suscripción límites gestión clave añadir quitar",
   "d65fa0946585b245": "Generadores de texto",

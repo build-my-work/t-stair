@@ -20,9 +20,14 @@ import { ProjectSaveNotionNoteInput } from "./notionNotes.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { ProjectWriteFileInput } from "./project.ts";
 import { WS_METHODS } from "./rpc.ts";
+import { SkillInstallTarget } from "./skillMarketplace.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.skillsPreview]: AuthProvidersManageScope,
+  [WS_METHODS.skillsCreateUpload]: AuthProvidersManageScope,
+  [WS_METHODS.skillsInstall]: AuthProvidersManageScope,
+  [WS_METHODS.skillsUninstall]: AuthProvidersManageScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,
@@ -127,10 +132,23 @@ const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
 const decodeFileWrite = Schema.decodeUnknownSync(ProjectWriteFileInput);
 const decodeNotionNoteSave = Schema.decodeUnknownSync(ProjectSaveNotionNoteInput);
 
+const decodeSkillTarget = Schema.decodeUnknownSync(Schema.Struct({ target: SkillInstallTarget }));
+
 export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (
+    input !== undefined &&
+    (method === WS_METHODS.skillsPreview ||
+      method === WS_METHODS.skillsCreateUpload ||
+      method === WS_METHODS.skillsInstall ||
+      method === WS_METHODS.skillsUninstall)
+  ) {
+    return decodeSkillTarget(input).target.checkout === undefined
+      ? [AuthProvidersManageScope]
+      : [AuthFilesystemWriteScope];
+  }
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)

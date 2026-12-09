@@ -128,6 +128,8 @@ If you stop the agent or the server restarts, queued messages pause in order. Cl
 
 Type `/` for commands or `$` for skills from the selected environment and provider.
 
+In desktop **Settings → Skills**, browse installed skills by agent and install a skill from the marketplace, a GitHub link, or a local package. Choose the agent's personal directory or a specific project checkout. An installation in a shared directory can be visible to more than one agent.
+
 - Skills also appear in the `/` menu unless you disable **Settings → Chat → Show skills in slash menu** (under Advanced).
 - Provider commands must start the message; T3 Code commands (like `/model`) and `$` skills work on any line.
 - `/compact` reduces context usage when supported by the provider.

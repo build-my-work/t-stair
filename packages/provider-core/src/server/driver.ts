@@ -61,6 +61,11 @@ export interface ProviderInstance {
   readonly snapshotForCwd?: (
     cwd: string,
   ) => Effect.Effect<ProviderWorkspaceSnapshot, ProviderDriverError>;
+  /** Returns null when the instance cannot resolve an install directory in this scope. */
+  readonly skillDirectory?: (input: {
+    readonly cwd: string;
+    readonly scope: "personal" | "project";
+  }) => Effect.Effect<string | null>;
   /**
    * Modes this instance offers that cannot run in `cwd`. Must stay cheap: clients ask whenever a
    * mode picker opens, so read configuration and never start the provider.

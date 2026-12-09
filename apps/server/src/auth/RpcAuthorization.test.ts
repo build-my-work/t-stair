@@ -26,6 +26,7 @@ import {
   RunId,
   WS_METHODS,
   WsRpcGroup,
+  clientRpcRequiredScopes,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -43,6 +44,26 @@ import * as RpcAuthorization from "./RpcAuthorization.ts";
 describe("RPC authorization scopes", () => {
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
+  });
+
+  it("authorizes skill changes by the actual installation scope", () => {
+    const instanceId = ProviderInstanceId.make("codex");
+    const projectId = ProjectId.make("project");
+    for (const method of [
+      WS_METHODS.skillsPreview,
+      WS_METHODS.skillsCreateUpload,
+      WS_METHODS.skillsInstall,
+      WS_METHODS.skillsUninstall,
+    ]) {
+      expect(clientRpcRequiredScopes(method, { target: { instanceId } })).toEqual([
+        AuthProvidersManageScope,
+      ]);
+      expect(
+        clientRpcRequiredScopes(method, {
+          target: { instanceId, checkout: { projectId } },
+        }),
+      ).toEqual([AuthFilesystemWriteScope]);
+    }
   });
 
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {

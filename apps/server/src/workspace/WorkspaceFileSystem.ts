@@ -44,12 +44,6 @@ const isDrawnixPath = (filePath: string) => /\.drawnix$/i.test(filePath);
 const exceedsDrawnixSize = (contents: string) =>
   Buffer.byteLength(contents, "utf8") > DRAWNIX_MAX_FILE_BYTES;
 
-// NTFS reaches .git through trailing dots/spaces, stream suffixes and GIT~1; compare uppercased names.
-const isGitMetadataName = (segment: string) => {
-  const name = (segment.split(":")[0] ?? "").replace(/[. ]+$/, "").toUpperCase();
-  return name === ".GIT" || name === "GIT~1";
-};
-
 export class WorkspaceFileSystemOperationError extends Schema.TaggedError<WorkspaceFileSystemOperationError>()(
   "WorkspaceFileSystemOperationError",
   {
@@ -173,6 +167,9 @@ export class WorkspaceFileSystem extends Context.Service<
     readonly watchDrawnix: (
       input: ProjectWatchDrawnixInput,
     ) => Stream.Stream<string, WorkspaceWriteError>;
+    readonly assertWritablePath: (
+      input: Pick<ProjectWriteFileInput, "cwd" | "relativePath">,
+    ) => Effect.Effect<void, WorkspaceWriteError>;
     /** Writes inside a known workspace only. */
     readonly writeFile: (
       input: ProjectWriteFileInput,
@@ -318,7 +315,7 @@ export const make = Effect.gen(function* () {
   // Reject Git folders, including renamed bare repos whose config/hooks can execute; paths must be normalized.
   // Stop at linked worktrees' .git files since worktrees can sit inside bare repos.
   const isInGitFolder = async (absolutePath: string) => {
-    if (absolutePath.split(path.sep).some(isGitMetadataName)) return true;
+    if (absolutePath.split(path.sep).some(WorkspacePaths.isGitMetadataName)) return true;
     for (let folder = path.dirname(absolutePath); ; folder = path.dirname(folder)) {
       const [head, commondir, objects, refs, dotGit] = await Promise.all(
         ["HEAD", "commondir", "objects", "refs", ".git"].map((name) =>
@@ -689,6 +686,13 @@ export const make = Effect.gen(function* () {
     return { relativePath: target.relativePath, realTargetPath };
   });
 
+  const assertWritablePath = Effect.fn("WorkspaceFileSystem.assertWritablePath")(function* (
+    input: Pick<ProjectWriteFileInput, "cwd" | "relativePath">,
+  ) {
+    yield* knownWorkspaces.assertContains(input.cwd);
+    yield* resolveWriteTarget(input);
+  });
+
   const writeTarget = Effect.fn("WorkspaceFileSystem.writeTarget")(function* (
     input: ProjectWriteFileInput,
     target: { readonly relativePath: string; readonly realTargetPath: string },
@@ -1000,7 +1004,14 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  return WorkspaceFileSystem.of({ getMetadata, readFile, watchDrawnix, writeFile, appendNote });
+  return WorkspaceFileSystem.of({
+    getMetadata,
+    readFile,
+    watchDrawnix,
+    assertWritablePath,
+    writeFile,
+    appendNote,
+  });
 });
 
 export const layer = Layer.effect(WorkspaceFileSystem, make);

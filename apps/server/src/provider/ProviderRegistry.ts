@@ -103,6 +103,11 @@ export class ProviderRegistry extends Context.Service<
       readonly fresh?: boolean;
     }) => Effect.Effect<ReadonlyArray<ServerProvider>>;
 
+    readonly invalidateWorkspaceSkillSnapshots: (input: {
+      readonly instanceIds: ReadonlyArray<ProviderInstanceId>;
+      readonly cwd?: string;
+    }) => Effect.Effect<void>;
+
     /**
      * Modes the instance offers that cannot run in `scanCwd`. Empty for an unknown instance and
      * for a provider that reports none.
@@ -1221,6 +1226,47 @@ export const layer = Layer.effect(
         Effect.map(([, nextProviders]) => nextProviders),
       );
 
+    const invalidateWorkspaceSkillSnapshots = Effect.fn(
+      "ProviderRegistry.invalidateWorkspaceSkillSnapshots",
+    )(function* (
+      input: Parameters<ProviderRegistry["Service"]["invalidateWorkspaceSkillSnapshots"]>[0],
+    ) {
+      const affected = new Set(input.instanceIds);
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      // Retire the scan claims as well, so a pre-install scan cannot republish stale skills.
+      yield* Ref.update(workspaceRefreshesRef, (refreshes) => {
+        const next = new Map(refreshes);
+        for (const [instance, scans] of refreshes) {
+          if (!affected.has(instance.instanceId)) continue;
+          if (input.cwd === undefined) {
+            next.delete(instance);
+          } else if (scans.has(input.cwd)) {
+            const remaining = new Map(scans);
+            remaining.delete(input.cwd);
+            if (remaining.size > 0) next.set(instance, remaining);
+            else next.delete(instance);
+          }
+        }
+        return next;
+      });
+      yield* updateProviders((providers) =>
+        providers.map((provider) => {
+          if (!affected.has(provider.instanceId)) return provider;
+          const invalidated =
+            input.cwd === undefined
+              ? { ...provider, workspaceSnapshots: [] }
+              : dropProviderWorkspaceSnapshot(provider, input.cwd);
+          const previous = Date.parse(provider.workspaceRescannedAt ?? "");
+          const stamp = Number.isFinite(previous) ? Math.max(now, previous + 1) : now;
+          // On-demand clients hold their own snapshots and need the provider's change stamp.
+          return {
+            ...invalidated,
+            workspaceRescannedAt: DateTime.formatIso(DateTime.makeUnsafe(stamp)),
+          };
+        }),
+      );
+    });
+
     const refreshWorkspaceSnapshot = Effect.fn("refreshWorkspaceSnapshot")(function* (input: {
       readonly instanceId: ProviderInstanceId;
       readonly cwd: string;
@@ -1446,6 +1492,7 @@ export const layer = Layer.effect(
         applySecretAndRefresh(reference, value).pipe(Effect.catchCause(recoverRefreshFailure)),
       refreshWorkspaceSnapshot: (input) =>
         refreshWorkspaceSnapshot(input).pipe(Effect.catchCause(recoverRefreshFailure)),
+      invalidateWorkspaceSkillSnapshots,
       refreshAfterUpdate,
       runtimeModeLimits,
       invalidateModelCaches,
