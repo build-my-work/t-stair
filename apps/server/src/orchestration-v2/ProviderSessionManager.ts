@@ -60,10 +60,13 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   EMPTY_MCP_PROVIDER_SESSION_TOOLS,
+  type McpProviderSessionConfig,
   type McpProviderSessionTools,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as McpGateway from "../mcp/McpGateway.ts";
+import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
+import { gatewayStillAllows } from "../mcp/mcpGatewayPolicy.ts";
 import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import {
   environmentReferenceNames,
@@ -740,12 +743,43 @@ export const layerWithOptions = (
           });
         },
       );
-      const gatewaySignInRequiredFor = (threadId: ThreadId) =>
+      const gatewayOAuth = yield* Effect.serviceOption(McpClientOAuth.McpClientOAuth);
+      const gatewayDiscoveryFor = ({
+        threadId,
+        endpoint,
+        authorizationHeader,
+      }: McpProviderSessionConfig) =>
         Option.isNone(mcpGateway)
           ? {}
           : {
               gatewaySignInRequired: (server: string) =>
                 mcpGateway.value.signInRequired(threadId, server),
+              gatewayUpstream: Effect.fn("ProviderSessionManagerV2.gatewayUpstream")(
+                function* (server: string, httpOrigin: string) {
+                  if (
+                    new URL(endpoint).origin !== httpOrigin ||
+                    Option.isNone(serverSettings) ||
+                    Option.isNone(gatewayOAuth)
+                  )
+                    return undefined;
+                  const scope = yield* mcpSessionRegistry.resolve(
+                    authorizationHeader.replace(/^Bearer\s+/, ""),
+                  );
+                  if (scope === undefined) return undefined;
+                  const route = yield* mcpGateway.value.upstream(scope, server);
+                  if (route === undefined) return undefined;
+                  const current = yield* serverSettings.value.getSettings;
+                  const thread = yield* projectionStore.getThreadShell(threadId);
+                  if (!gatewayStillAllows(current, thread, route.upstream)) return undefined;
+                  return {
+                    origin: new URL(route.upstream.transport.url).origin,
+                    signInRequired:
+                      (yield* mcpGateway.value.signInRequired(threadId, server)) ||
+                      !(yield* gatewayOAuth.value.holdsToken(route.upstream)),
+                  };
+                },
+                (effect) => effect.pipe(Effect.orElseSucceed(() => undefined)),
+              ),
             };
       const mcpPrepareLock = yield* KeyedLock.make<ThreadId>();
       /** Serialize prepares per thread so concurrent rotations cannot revoke each other's credentials. */
@@ -817,7 +851,7 @@ export const layerWithOptions = (
                     yield* Effect.gen(function* () {
                       yield* mcpSessions.set({
                         ...existing,
-                        ...gatewaySignInRequiredFor(threadId),
+                        ...gatewayDiscoveryFor(existing),
                         tools: yield* routeThroughGateway(
                           threadId,
                           providerInstanceId,
@@ -857,7 +891,7 @@ export const layerWithOptions = (
                 });
                 yield* mcpSessions.set({
                   ...credential.config,
-                  ...gatewaySignInRequiredFor(threadId),
+                  ...gatewayDiscoveryFor(credential.config),
                   tools: yield* routeThroughGateway(
                     threadId,
                     providerInstanceId,

@@ -256,6 +256,7 @@ export function AssistantSelectionToolbar({
       selection.citation.text,
       action,
       selection.requestId,
+      view,
     );
     dismiss();
   };

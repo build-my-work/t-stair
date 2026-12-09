@@ -47,6 +47,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpGateway from "../mcp/McpGateway.ts";
+import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -2630,6 +2631,69 @@ it.effect(
         },
       ]);
     }),
+);
+
+it.effect("identifies gateway upstreams only for a live and permitted session route", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const signedIn = yield* Ref.make(true);
+    const settings = ServerSettings.layerTest({
+      mcpGatewayEnabled: true,
+      mcpServers: {
+        notes: {
+          enabled: true,
+          transport: { type: "http", url: "https://mcp.notion.com/mcp", headers: [] },
+        },
+      },
+    });
+    const gateway = McpGateway.layer.pipe(
+      Layer.provideMerge(
+        Layer.mock(McpClientOAuth.McpClientOAuth)({ holdsToken: () => Ref.get(signedIn) }),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const threadId = ThreadId.make("notion-gateway");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [
+          yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+        ],
+      });
+      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      const session = yield* mcpSessions.read(threadId);
+      assert.isDefined(session);
+      assert.isDefined(session.gatewayUpstream);
+      const origin = new URL(session.endpoint).origin;
+      const discover = session.gatewayUpstream;
+      assert.deepEqual(yield* discover("notes", origin), {
+        origin: "https://mcp.notion.com",
+        signInRequired: false,
+      });
+      assert.isUndefined(yield* discover("notes", "http://127.0.0.1:1234"));
+      assert.isUndefined(yield* discover("unrelated", origin));
+      yield* Ref.set(signedIn, false);
+      assert.deepEqual(yield* discover("notes", origin), {
+        origin: "https://mcp.notion.com",
+        signInRequired: true,
+      });
+      const serverSettings = yield* ServerSettings.ServerSettingsService;
+      yield* serverSettings.updateSettings({ mcpGatewayEnabled: false });
+      assert.isUndefined(yield* discover("notes", origin));
+      yield* serverSettings.updateSettings({ mcpGatewayEnabled: true });
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      yield* registry.revokeProviderSession(session.providerSessionId);
+      assert.isUndefined(yield* discover("notes", origin));
+    }).pipe(
+      Effect.provide(layerTest({ state }).pipe(Layer.provideMerge(Layer.merge(settings, gateway)))),
+    );
+  }),
 );
 
 it.effect("ProviderSessionManagerV2 revokes MCP credentials when release persistence fails", () =>

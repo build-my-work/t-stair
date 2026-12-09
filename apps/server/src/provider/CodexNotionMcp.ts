@@ -1,5 +1,6 @@
 import { NOTION_MCP_URL, type ProviderNotionMcpServer } from "@t3tools/contracts";
 import type { ProviderNotionMcpConnection } from "@t3tools/provider-core/server/driver";
+import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import type { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import type * as CodexClient from "effect-codex-app-server/client";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -13,6 +14,7 @@ const notionOrigin = new URL(NOTION_MCP_URL).origin;
 export const listCodexNotionMcp = Effect.fn("listCodexNotionMcp")(function* (
   client: CodexClient.CodexAppServerClient["Service"],
   filter: { readonly threadId?: string; readonly serverName?: string },
+  gatewayUpstream?: McpProviderSessionConfig["gatewayUpstream"],
 ) {
   const servers: ProviderNotionMcpServer[] = [];
   let cursor: string | null | undefined;
@@ -24,7 +26,19 @@ export const listCodexNotionMcp = Effect.fn("listCodexNotionMcp")(function* (
       detail: "toolsAndAuthOnly",
     });
     for (const entry of response.data) {
-      if (entry.httpOrigin !== notionOrigin) continue;
+      if (entry.httpOrigin !== notionOrigin) {
+        if (!entry.httpOrigin || !gatewayUpstream) continue;
+        const upstream = yield* gatewayUpstream(entry.name, entry.httpOrigin);
+        if (upstream?.origin !== notionOrigin) continue;
+        // The relay owns the Notion grant. Codex only sees T3's local bearer.
+        const status = upstream.signInRequired
+          ? "sign-in-required"
+          : entry.runtimeStatus === "connected"
+            ? "authorized"
+            : "unavailable";
+        servers.push({ server: entry.name, status });
+        continue;
+      }
       const status =
         entry.runtimeStatus === "authenticationRequired" || entry.authStatus === "notLoggedIn"
           ? "sign-in-required"

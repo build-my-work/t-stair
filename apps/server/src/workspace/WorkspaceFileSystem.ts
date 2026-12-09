@@ -29,6 +29,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { openMediaFile } from "../assets/MediaFile.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
@@ -170,6 +171,7 @@ export class WorkspaceFileSystem extends Context.Service<
 
     readonly readFile: (
       input: ProjectReadFileInput,
+      scope?: "host" | "workspace",
     ) => Effect.Effect<
       ProjectReadFileResult,
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
@@ -350,6 +352,7 @@ export const make = Effect.gen(function* () {
    */
   const resolveReadTarget = Effect.fn("WorkspaceFileSystem.resolveReadTarget")(function* (
     input: ProjectReadFileInput,
+    scope: "host" | "workspace",
   ) {
     const requestedPath = input.relativePath;
     const hostPath =
@@ -357,8 +360,9 @@ export const make = Effect.gen(function* () {
         ? expandHomePath(requestedPath, yield* HostProcess.HomeDirectory)
         : yield* toHostPath(requestedPath);
     if (
-      isNetworkPath(hostPath) &&
-      !KnownWorkspaces.isWithinRoot(path, path.resolve(hostPath), path.resolve(input.cwd))
+      (scope === "workspace" && path.isAbsolute(hostPath)) ||
+      (isNetworkPath(hostPath) &&
+        !KnownWorkspaces.isWithinRoot(path, path.resolve(hostPath), path.resolve(input.cwd)))
     ) {
       return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
         workspaceRoot: input.cwd,
@@ -458,9 +462,9 @@ export const make = Effect.gen(function* () {
           cause,
         }),
     });
-    // A link out of the workspace reads like an absolute path would; writes still refuse it.
+    // Host previews can follow local links. Workspace-scoped reads must stay inside the real root.
     const outsideRoot = !isInsideRealRoot(realWorkspaceRoot, resolved.realTargetPath);
-    if (outsideRoot && isNetworkPath(resolved.realTargetPath)) {
+    if (outsideRoot && (scope === "workspace" || isNetworkPath(resolved.realTargetPath))) {
       return yield* new WorkspaceFilePathEscapeError({
         workspaceRoot: input.cwd,
         relativePath: input.relativePath,
@@ -477,8 +481,8 @@ export const make = Effect.gen(function* () {
 
   const readFile: WorkspaceFileSystem["Service"]["readFile"] = Effect.fn(
     "WorkspaceFileSystem.readFile",
-  )(function* (input) {
-    const target = yield* resolveReadTarget(input);
+  )(function* (input, scope = "host") {
+    const target = yield* resolveReadTarget(input, scope);
     const absentResult = {
       relativePath: target.relativePath,
       contents: "",
@@ -493,6 +497,112 @@ export const make = Effect.gen(function* () {
         workspaceRoot: input.cwd,
         relativePath: input.relativePath,
       });
+    }
+
+    const readContents = Effect.fnUntraced(function* (handle: NodeFSP.FileHandle | null) {
+      if (handle === null) return absentResult;
+      const stat = yield* Effect.tryPromise({
+        try: () => handle.stat(),
+        catch: (cause) =>
+          new WorkspaceFileSystemOperationError({
+            workspaceRoot: input.cwd,
+            relativePath: input.relativePath,
+            resolvedPath: realTargetPath,
+            operationPath: realTargetPath,
+            operation: "stat",
+            cause,
+          }),
+      });
+      if (!stat.isFile()) {
+        return yield* new WorkspacePathNotFileError({
+          workspaceRoot: input.cwd,
+          relativePath: input.relativePath,
+          resolvedPath: realTargetPath,
+        });
+      }
+
+      const readDrawnixDocument =
+        input.includeRevision === true && isDrawnixPath(target.relativePath);
+      if (readDrawnixDocument && stat.size > DRAWNIX_MAX_FILE_BYTES) {
+        return {
+          relativePath: target.relativePath,
+          contents: "",
+          byteLength: stat.size,
+          truncated: true,
+        };
+      }
+      const readLimit = readDrawnixDocument ? DRAWNIX_MAX_FILE_BYTES : PROJECT_READ_FILE_MAX_BYTES;
+      const bytesToRead = Math.min(stat.size, readLimit);
+      const buffer = Buffer.alloc(bytesToRead);
+      let offset = 0;
+      while (offset < bytesToRead) {
+        const { bytesRead } = yield* Effect.tryPromise({
+          try: () => handle.read(buffer, offset, bytesToRead - offset, offset),
+          catch: (cause) =>
+            new WorkspaceFileSystemOperationError({
+              workspaceRoot: input.cwd,
+              relativePath: input.relativePath,
+              resolvedPath: realTargetPath,
+              operationPath: realTargetPath,
+              operation: "read",
+              cause,
+            }),
+        });
+        if (bytesRead <= 0) break;
+        offset += bytesRead;
+      }
+      const fileBytes = buffer.subarray(0, offset);
+      const truncated = stat.size > readLimit;
+      const binaryFileError = () =>
+        new WorkspaceBinaryFileError({
+          workspaceRoot: input.cwd,
+          relativePath: input.relativePath,
+          resolvedPath: realTargetPath,
+        });
+      if (fileBytes.includes(0)) return yield* binaryFileError();
+      // Fatal decoding rejects invalid UTF-8, since U+FFFD contents would corrupt the file on save.
+      // Streaming decode drops a character the byte limit split, instead of rejecting it.
+      const contents = yield* Effect.try({
+        try: () =>
+          new TextDecoder("utf-8", { fatal: true }).decode(fileBytes, { stream: truncated }),
+        catch: binaryFileError,
+      });
+      return {
+        relativePath: target.relativePath,
+        contents,
+        byteLength: truncated ? stat.size : offset,
+        truncated,
+        ...(target.outsideRoot ? { readOnly: true } : {}),
+        ...(input.includeRevision && !truncated ? { revision: contentRevision(contents) } : {}),
+      };
+    });
+
+    if (scope === "workspace") {
+      // Read from the verified descriptor even if the path changes after resolution.
+      return yield* Effect.scoped(
+        Effect.gen(function* () {
+          const file = yield* openMediaFile(realTargetPath).pipe(
+            Effect.mapError(
+              (cause) =>
+                new WorkspaceFileSystemOperationError({
+                  workspaceRoot: input.cwd,
+                  relativePath: input.relativePath,
+                  resolvedPath: realTargetPath,
+                  operationPath: realTargetPath,
+                  operation: "open",
+                  cause,
+                }),
+            ),
+          );
+          if (!file) {
+            return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
+              workspaceRoot: input.cwd,
+              relativePath: input.relativePath,
+            });
+          }
+          return yield* readContents(file.handle);
+        }),
+      );
     }
 
     return yield* Effect.acquireUseRelease(
@@ -519,86 +629,7 @@ export const make = Effect.gen(function* () {
           () => Effect.succeed(null),
         ),
       ),
-      (handle) =>
-        Effect.gen(function* () {
-          if (handle === null) return absentResult;
-          const stat = yield* Effect.tryPromise({
-            try: () => handle.stat(),
-            catch: (cause) =>
-              new WorkspaceFileSystemOperationError({
-                workspaceRoot: input.cwd,
-                relativePath: input.relativePath,
-                resolvedPath: realTargetPath,
-                operationPath: realTargetPath,
-                operation: "stat",
-                cause,
-              }),
-          });
-          if (!stat.isFile()) {
-            return yield* new WorkspacePathNotFileError({
-              workspaceRoot: input.cwd,
-              relativePath: input.relativePath,
-              resolvedPath: realTargetPath,
-            });
-          }
-
-          const readDrawnixDocument =
-            input.includeRevision === true && isDrawnixPath(target.relativePath);
-          if (readDrawnixDocument && stat.size > DRAWNIX_MAX_FILE_BYTES) {
-            return {
-              relativePath: target.relativePath,
-              contents: "",
-              byteLength: stat.size,
-              truncated: true,
-            };
-          }
-          const readLimit = readDrawnixDocument
-            ? DRAWNIX_MAX_FILE_BYTES
-            : PROJECT_READ_FILE_MAX_BYTES;
-          const bytesToRead = Math.min(stat.size, readLimit);
-          const buffer = Buffer.alloc(bytesToRead);
-          let offset = 0;
-          while (offset < bytesToRead) {
-            const { bytesRead } = yield* Effect.tryPromise({
-              try: () => handle.read(buffer, offset, bytesToRead - offset, offset),
-              catch: (cause) =>
-                new WorkspaceFileSystemOperationError({
-                  workspaceRoot: input.cwd,
-                  relativePath: input.relativePath,
-                  resolvedPath: realTargetPath,
-                  operationPath: realTargetPath,
-                  operation: "read",
-                  cause,
-                }),
-            });
-            if (bytesRead <= 0) break;
-            offset += bytesRead;
-          }
-          const fileBytes = buffer.subarray(0, offset);
-          const truncated = stat.size > readLimit;
-          const binaryFileError = () =>
-            new WorkspaceBinaryFileError({
-              workspaceRoot: input.cwd,
-              relativePath: input.relativePath,
-              resolvedPath: realTargetPath,
-            });
-          if (fileBytes.includes(0)) return yield* binaryFileError();
-          // Fatal decoding rejects invalid UTF-8, since U+FFFD contents would corrupt the file on save.
-          // Streaming decode drops a character the byte limit split, instead of rejecting it.
-          const contents = yield* Effect.try({
-            try: () =>
-              new TextDecoder("utf-8", { fatal: true }).decode(fileBytes, { stream: truncated }),
-            catch: binaryFileError,
-          });
-          return {
-            relativePath: target.relativePath,
-            contents,
-            byteLength: truncated ? stat.size : offset,
-            truncated,
-            ...(target.outsideRoot ? { readOnly: true } : {}),
-            ...(input.includeRevision && !truncated ? { revision: contentRevision(contents) } : {}),
-          };
-        }),
+      readContents,
       (handle) =>
         handle === null
           ? Effect.void

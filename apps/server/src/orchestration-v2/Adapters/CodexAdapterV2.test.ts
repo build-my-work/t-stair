@@ -3563,6 +3563,120 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
+  it.effect("recognizes only the active gateway's Notion route alongside native Notion", () =>
+    Effect.gen(function* () {
+      const nativeThreadId = "notion-gateway-thread";
+      const relayOrigin = "http://127.0.0.1:43123";
+      const notionOrigin = "https://mcp.notion.com";
+      const status = (name: string, httpOrigin: string) => ({
+        name,
+        httpOrigin,
+        runtimeStatus: "connected",
+        authStatus: "bearerToken",
+        tools: {},
+        resources: [],
+        resourceTemplates: [],
+      });
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: "notion-gateway",
+          entries: [
+            ...codexReplayPreamble({
+              nativeThreadId,
+              nativeTurnId: "unused",
+              prompt: "work",
+            }).slice(0, 5),
+            {
+              type: "expect_outbound",
+              label: "list servers",
+              frame: {
+                id: 3,
+                method: "mcpServerStatus/list",
+                params: { threadId: nativeThreadId, detail: "toolsAndAuthOnly" },
+              },
+            },
+            {
+              type: "emit_inbound",
+              label: "report effective origins",
+              frame: {
+                id: 3,
+                result: {
+                  data: [
+                    status("native", notionOrigin),
+                    status("notes", relayOrigin),
+                    status("expired", relayOrigin),
+                    status("unrelated", relayOrigin),
+                    status("impostor", "http://127.0.0.1:9999"),
+                  ],
+                },
+              },
+            },
+            {
+              type: "expect_outbound",
+              label: "fetch through the selected route",
+              frame: {
+                id: 4,
+                method: "mcpServer/tool/call",
+                params: {
+                  threadId: nativeThreadId,
+                  server: "notes",
+                  tool: "notion-fetch",
+                  arguments: { id: "page" },
+                },
+              },
+            },
+            {
+              type: "emit_inbound",
+              label: "page",
+              frame: { id: 4, result: { content: [{ type: "text", text: "Page" }] } },
+            },
+          ],
+        }),
+      );
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      yield* mcpSessions.set({
+        environmentId: EnvironmentId.make("local"),
+        threadId: harness.threadId,
+        providerInstanceId: harness.providerThread.providerInstanceId,
+        providerSessionId: "credential",
+        endpoint: relayOrigin + "/mcp",
+        authorizationHeader: "Bearer fixture",
+        browserToolsAvailable: false,
+        gatewayUpstream: (server, origin) =>
+          Effect.succeed(
+            origin === relayOrigin && (server === "notes" || server === "expired")
+              ? { origin: notionOrigin, signInRequired: server === "expired" }
+              : undefined,
+          ),
+      });
+      const apps = harness.runtime.mcpApps!;
+      const providerThread = harness.providerThread;
+      assert.deepEqual(yield* apps.listNotionServers!({ providerThread }), [
+        { server: "native", status: "authorized" },
+        { server: "notes", status: "authorized" },
+        { server: "expired", status: "sign-in-required" },
+      ]);
+      assert.deepEqual(
+        (yield* apps.callTool({
+          providerThread,
+          server: "notes",
+          tool: "notion-fetch",
+          arguments: { id: "page" },
+        })).content,
+        [{ type: "text", text: "Page" }],
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect("signs a Codex MCP server in only while it isn't connected in the thread", () =>
     Effect.gen(function* () {
       const nativeThreadId = "mcp-sign-in-thread";

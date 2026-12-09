@@ -89,6 +89,7 @@ export class DesktopEnvironment extends Context.Service<
 >()("@t3tools/desktop/app/DesktopEnvironment") {}
 
 const APP_BASE_NAME = "T3 Code";
+export const STAIR_HOME_DIRECTORY_NAME = ".t-stair";
 
 function resolveDesktopAppStageLabel(input: {
   readonly isDevelopment: boolean;
@@ -153,7 +154,9 @@ const make = Effect.fn("desktop.environment.make")(function* (
   const isDevelopment = Option.isSome(devServerUrl);
   const isStairMacApp = input.isPackaged && input.platform === "darwin" && !isDevelopment;
   const t3Home = isStairMacApp
-    ? Option.orElse(config.t3Home, () => Option.some(path.join(homeDirectory, ".t-stair")))
+    ? Option.orElse(config.t3Home, () =>
+        Option.some(path.join(homeDirectory, STAIR_HOME_DIRECTORY_NAME)),
+      )
     : config.t3Home;
   const appDataDirectory =
     input.platform === "win32"

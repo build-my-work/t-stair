@@ -6,6 +6,14 @@ import ProjectNotionPage from "./Migrations/ProjectNotionPage.ts";
 import StairReaderState from "./Migrations/StairReaderState.ts";
 
 const table = "effect_sql_stair_migrations";
+const legacyMigrations = [
+  { id: 120, name: "StairReaderState" },
+  { id: 121, name: "ProjectNotionPage" },
+] as const;
+
+export const isLegacyMigration = (row: { readonly id: number; readonly name: string }) =>
+  legacyMigrations.some(({ id, name }) => row.id === id && row.name === name);
+
 const migrations = {
   "1_StairReaderState": StairReaderState,
   "2_ProjectNotionPage": ProjectNotionPage,
@@ -29,8 +37,7 @@ export const releaseLegacyIds = Effect.fn("StairMigrations.releaseLegacyIds")(fu
   // Released T Stair builds used T3's ledger. Leave their schema and data in place.
   yield* sql`
     DELETE FROM effect_sql_migrations
-    WHERE (migration_id = 120 AND name = 'StairReaderState')
-       OR (migration_id = 121 AND name = 'ProjectNotionPage')
+    WHERE ${sql.or(legacyMigrations.map(({ id, name }) => sql`(migration_id = ${id} AND name = ${name})`))}
   `;
 });
 

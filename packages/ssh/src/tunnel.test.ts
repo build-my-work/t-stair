@@ -204,6 +204,42 @@ describe("ssh tunnel scripts", () => {
     },
   );
 
+  it("pairs with the T Stair CLI even when the host has the same upstream version", () => {
+    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t-stair-ssh-runner-"));
+    try {
+      const bin = NodePath.join(home, "bin");
+      NodeFS.mkdirSync(bin);
+      NodeFS.writeFileSync(
+        NodePath.join(bin, "t3"),
+        `#!/bin/sh\ncase "$1" in --version) echo "t3 v${ARCHIVE.archiveVersion}" ;; *) echo upstream ;; esac\n`,
+        { mode: 0o755 },
+      );
+      const runner = NodePath.join(home, "run-t3.sh");
+      NodeFS.writeFileSync(
+        runner,
+        SshTunnel.buildRemoteT3RunnerScript({ ...ARCHIVE, remoteHomeDirectoryName: ".t-stair" }),
+      );
+      const pair = () =>
+        NodeChildProcess.spawnSync("sh", [runner, "auth", "pairing", "create"], {
+          encoding: "utf8",
+          env: { HOME: home, PATH: `${bin}:${process.env.PATH ?? ""}` },
+        });
+      const missing = pair();
+      assert.notEqual(missing.status, 0);
+      assert.include(missing.stderr, ".t-stair/bin/t3");
+      const stairBin = NodePath.join(home, ".t-stair", "bin");
+      NodeFS.mkdirSync(stairBin, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(stairBin, "t3"), '#!/bin/sh\necho "stair $*"\n', {
+        mode: 0o755,
+      });
+      const installed = pair();
+      assert.equal(installed.status, 0, installed.stderr);
+      assert.equal(installed.stdout, "stair auth pairing create\n");
+    } finally {
+      NodeFS.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it.effect("accepts launch JSON after remote shell startup noise", () => {
     const target = {
       alias: "devbox",

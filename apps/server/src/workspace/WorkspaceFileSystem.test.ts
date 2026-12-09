@@ -351,8 +351,16 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
             contents: "outside\n",
             readOnly: true,
           });
+          const restricted = yield* workspaceFileSystem
+            .readFile({ cwd, relativePath: "_files/specs/design.md" }, "workspace")
+            .pipe(Effect.flip);
+          expect(restricted._tag).toBe("WorkspaceFilePathEscapeError");
 
-          const inside = yield* workspaceFileSystem.readFile({ cwd, relativePath: "inside.md" });
+          const inside = yield* workspaceFileSystem.readFile(
+            { cwd, relativePath: "inside.md" },
+            "workspace",
+          );
+          expect(inside.contents).toBe("inside\n");
           expect(inside.readOnly).toBeUndefined();
 
           const missing = yield* workspaceFileSystem.readFile({

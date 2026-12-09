@@ -9,7 +9,7 @@ import {
 
 import { type ServerProviderSkill } from "@t3tools/contracts";
 import type { Editor } from "@tiptap/core";
-import { createElement, createRef, useEffect, useState } from "react";
+import { Activity, createElement, createRef, useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -17,6 +17,7 @@ import "~/index.css";
 import { act, fakeTimers, render } from "../../test/render";
 
 import { serializeEditorDoc } from "~/composer-rich-text-doc";
+import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { isMacPlatform } from "~/lib/utils";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import {
@@ -119,6 +120,38 @@ function editorIn(container: HTMLElement) {
   if (!element) throw new Error("Composer did not mount");
   return element.editor;
 }
+
+it("restores an editable draft when a hidden composer view reconnects", async () => {
+  await using host = await render(
+    <iframe title="Separate chat window" sandbox="allow-same-origin" />,
+  );
+  const popout = host.container.querySelector("iframe")!.contentWindow!;
+  const view = (mode: "visible" | "hidden") => (
+    <OwnerWindowContext value={popout}>
+      <Activity mode={mode}>{composer("A draft in a separate window")}</Activity>
+    </OwnerWindowContext>
+  );
+  await using screen = await render(view("visible"));
+  const first = editorIn(screen.container);
+  const destroyed = new Promise<void>((resolve) => first.once("destroy", () => resolve()));
+  await screen.rerender(view("hidden"));
+  await destroyed;
+  await screen.rerender(view("visible"));
+  const restored = screen.getByTestId("composer-editor");
+  await expect.element(restored).toHaveTextContent("A draft in a separate window");
+  await restored.fill("Continue writing");
+  expect(editorIn(screen.container).getText()).toBe("Continue writing");
+});
+
+it("focuses the main chat composer when its parent restores focus on mount", async () => {
+  const editorRef = createRef<ComposerPromptEditorHandle>();
+  function Thread() {
+    useEffect(() => editorRef.current?.focusAtEnd(), []);
+    return <Composer value="First draft" richTextEnabled skills={[]} editorRef={editorRef} />;
+  }
+  await using screen = await render(<Thread />);
+  await expect.element(screen.getByTestId("composer-editor")).toHaveFocus();
+});
 
 async function mountEditor(...props: Parameters<typeof composer>) {
   await using stack = new AsyncDisposableStack();

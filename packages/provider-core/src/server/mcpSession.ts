@@ -72,6 +72,11 @@ export interface McpProviderSessionConfig {
    * Its failed startup then gets a Sign in card, which a plain gateway refusal never shows.
    */
   readonly gatewaySignInRequired?: (server: string) => Effect.Effect<boolean>;
+  /** The upstream identity behind a provider-reported relay, while this session can still use it. */
+  readonly gatewayUpstream?: (
+    server: string,
+    httpOrigin: string,
+  ) => Effect.Effect<{ readonly origin: string; readonly signInRequired: boolean } | undefined>;
 }
 
 export function withAgentDeviceEnvironment(

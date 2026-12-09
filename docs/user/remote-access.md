@@ -66,6 +66,8 @@ T3 Code learns which machines stay online. A machine that is online less than 22
 
 In the desktop app, open **Settings → Environments → Add environment → SSH** and enter a host or SSH alias (e.g. `user@example.com`). T3 Code downloads its runtime to `~/.t3/runtime` on the Linux or Apple Silicon macOS host, starts or reuses a server, and manages port forwarding automatically.
 
+T Stair uses the SSH host's `~/.t-stair/bin/t3` for startup and pairing. Opening T Stair on the host installs that command. On a headless host, install a T Stair CLI build at the same path. SSH uses the projects and chats in `~/.t-stair` and reuses the T Stair server when it is already running.
+
 - Provider CLIs must be on a non-interactive login shell's `PATH` (check with `ssh user@example.com 'sh -lc "command -v claude codex"'`).
 - For 2FA/Duo hosts on macOS/Linux, enable SSH `ControlMaster` in `~/.ssh/config` and open a terminal SSH session first.
 - Revoke unused SSH sessions in **Settings → Sharing & access** or `t3 auth session revoke <id>`.

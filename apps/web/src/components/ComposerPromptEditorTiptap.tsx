@@ -126,6 +126,7 @@ import {
 } from "~/composer-undo-grouping";
 import { collectInlineContextIds } from "~/lib/composerContextReferences";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { isRichTextFormattingShortcut } from "~/keybindings";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { isThreadNavigationShortcut } from "~/keybindings";
@@ -1186,7 +1187,7 @@ function ComposerPromptEditorTiptapInner(
   });
   const selectionRangeRef = useRef({ start: initialExpandedCursor, end: initialExpandedCursor });
   const isApplyingControlledUpdateRef = useRef(false);
-  const hasAppliedControlledSelectionRef = useRef(false);
+  const hydratedEditorRef = useRef<TiptapEditor | null>(null);
   const citationRequestRef = useRef<ComposerCitationCommentRequest | null>(null);
   const [openCitation, setOpenCitation] = useState<OpenCitationComment | null>(null);
   const citationDraftRef = useRef<{ key: string; comment: string } | null>(null);
@@ -1432,8 +1433,11 @@ function ComposerPromptEditorTiptapInner(
     return true;
   };
 
+  const ownerWindow = useOwnerWindow();
   const editor = useEditor(
     {
+      // A suspended pop-out can commit after Tiptap's render-time editor has expired.
+      immediatelyRender: ownerWindow === window,
       extensions: richText ? RICH_TEXT_EXTENSIONS : PLAIN_TEXT_EXTENSIONS,
       editable: !disabled,
       // The composer parses pasted and dropped text itself; paste rules would restyle literal `*`.
@@ -1919,8 +1923,8 @@ function ComposerPromptEditorTiptapInner(
     const previousDraftKey = appliedDraftKeyRef.current;
     const draftChanged = previousDraftKey !== draftKey;
     appliedDraftKeyRef.current = draftKey;
-    const initialSelection = !hasAppliedControlledSelectionRef.current || draftChanged;
-    hasAppliedControlledSelectionRef.current = true;
+    const initialSelection = hydratedEditorRef.current !== editor || draftChanged;
+    hydratedEditorRef.current = editor;
     const previousSnapshot = snapshotRef.current;
     if (
       !initialSelection &&

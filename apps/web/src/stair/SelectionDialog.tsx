@@ -23,7 +23,7 @@ import {
   addQuoteToComposer,
   appendSelectionNote,
   isNoteAction,
-  offerNoteRetry,
+  offerSelectionRetry,
   preferredNote,
   useStairSelection,
 } from "./selection";
@@ -44,7 +44,7 @@ function closeSelection(request: Request): boolean {
 }
 
 function cancelNote(request: Request): void {
-  if (closeSelection(request)) offerNoteRetry(request);
+  if (closeSelection(request)) offerSelectionRetry(request);
 }
 
 function NoteTarget(props: TargetProps & { readonly cwd: string }) {

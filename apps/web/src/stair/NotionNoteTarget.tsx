@@ -19,7 +19,7 @@ import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
   notionNoteError,
-  offerNoteRetry,
+  offerSelectionRetry,
   saveSelectionNotionNote,
   type SelectionRequest,
 } from "./selection";
@@ -196,7 +196,7 @@ export function NotionNoteTarget(props: {
       return;
     }
     props.onClose();
-    if (issue !== null) offerNoteRetry(props.request, issue);
+    if (issue !== null) offerSelectionRetry(props.request, issue);
   };
 
   return (

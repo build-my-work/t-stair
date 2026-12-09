@@ -8817,15 +8817,24 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           listNotionServers: Effect.fn("CodexAdapterV2.listNotionServers")(
             function* ({ providerThread, server }) {
               const threadId = yield* getNativeThreadId(providerThread);
+              const session = yield* readMcpSession(providerThread.appThreadId);
+              const gatewayUpstream =
+                session?.providerInstanceId === providerThread.providerInstanceId
+                  ? session.gatewayUpstream
+                  : undefined;
               return yield* withLoadedThread(
                 providerThread,
                 threadId,
                 ensureInitialized.pipe(
                   Effect.andThen(
-                    listCodexNotionMcp(client, {
-                      threadId,
-                      ...(server === undefined ? {} : { serverName: server }),
-                    }),
+                    listCodexNotionMcp(
+                      client,
+                      {
+                        threadId,
+                        ...(server === undefined ? {} : { serverName: server }),
+                      },
+                      gatewayUpstream,
+                    ),
                   ),
                 ),
               );

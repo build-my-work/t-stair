@@ -95,7 +95,7 @@ const make = Effect.gen(function* () {
   const load = Effect.fn("MindmapFiles.load")(function* (target: Target) {
     const file = yield* location(target);
     const result = yield* workspace
-      .readFile({ ...file, includeRevision: true })
+      .readFile({ ...file, includeRevision: true }, "workspace")
       .pipe(Effect.mapError((cause) => new MindmapFileError({ failure: "unavailable", cause })));
     if (result.truncated) return yield* new MindmapFileError({ failure: "too_large" });
     if (!result.revision) return yield* new MindmapFileError({ failure: "document" });

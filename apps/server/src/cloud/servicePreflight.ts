@@ -6,6 +6,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import { BUILD_MIGRATION_HEAD, recordedMigrations } from "../persistence/databaseMigrationHead.ts";
 import { skippedV2Migrations } from "../persistence/Migrations.ts";
 import { reconciledV2PreviewHistory } from "../persistence/reconcileV2PreviewMigration.ts";
+import { isLegacyMigration } from "../persistence/StairMigrations.ts";
 import type * as ProcessRunner from "../processRunner.ts";
 import {
   pinnedRuntimeCommand,
@@ -77,10 +78,12 @@ export function runServicePreflight(input: {
     };
   }
 
-  // Startup reconciles V2 preview ids before it checks the history, so check what it will see.
+  // Match startup's V2 preview reconciliation and release of legacy Stair ids without writing.
   const reconciled = reconciledV2PreviewHistory(recorded);
   const incompatible =
-    reconciled === null ? ["an unexpected V2 preview history"] : skippedV2Migrations(reconciled);
+    reconciled === null
+      ? ["an unexpected V2 preview history"]
+      : skippedV2Migrations(reconciled.filter((row) => !isLegacyMigration(row)));
   if (incompatible.length > 0) {
     return {
       status: "blocked",

@@ -49,6 +49,7 @@ export interface SelectionRequest {
   readonly thread: ScopedThreadRef;
   readonly quote: StairQuote;
   readonly action: Exclude<QuoteAction, "chat">;
+  readonly fromPopout: boolean;
   readonly notion?: {
     readonly rootPageId: string;
     readonly openPage: (url: string) => Promise<void>;
@@ -123,12 +124,33 @@ function createOpenNotionNote(router: AnyRouter, source: ScopedThreadRef) {
   };
 }
 
-export function offerNoteRetry(request: SelectionRequest, issue?: NoteSaveIssue): void {
+function revealSelectionWindow(request: SelectionRequest): void {
+  if (request.fromPopout) void window.desktopBridge?.revealWindow();
+}
+
+function openSelectionDialog(request: SelectionRequest): void {
+  const current = useStairSelection.getState().request;
+  if (current === null) useStairSelection.setState({ request });
+  else if (current.id !== request.id || current.action !== request.action) {
+    offerSelectionRetry(request);
+  }
+  revealSelectionWindow(request);
+}
+
+export function offerSelectionRetry(request: SelectionRequest, issue?: NoteSaveIssue): void {
   const reopenSelection = () => {
     if (useStairSelection.getState().request !== null) return;
     toastManager.close(toastId);
-    useStairSelection.setState({ request });
+    openSelectionDialog(request);
   };
+  const note = isNoteAction(request.action);
+  const resumeAction = note
+    ? request.notion
+      ? msg("Choose Notion page…")
+      : msg("Choose note file…")
+    : request.action === "new-chat"
+      ? msg("New Chat")
+      : msg("Add to another chat…");
   const toastId = toastManager.add(
     typeof issue === "object"
       ? stackedThreadToast({
@@ -149,13 +171,17 @@ export function offerNoteRetry(request: SelectionRequest, issue?: NoteSaveIssue)
         })
       : {
           type: issue === undefined ? "info" : "error",
-          title: issue ?? m(msg("Selection kept for your note")),
+          title: issue ?? m(note ? msg("Selection kept for your note") : msg("Add Chat")),
+          ...(useStairSelection.getState().request
+            ? { timeout: 0, description: request.quote.text }
+            : {}),
           actionProps: {
-            children: request.notion ? m(msg("Choose Notion page…")) : m(msg("Choose note file…")),
+            children: m(resumeAction),
             onClick: reopenSelection,
           },
         },
   );
+  if (issue !== undefined) revealSelectionWindow(request);
 }
 
 export function notionNoteError(error: unknown, resolve: MessageResolver = m): string {
@@ -353,6 +379,7 @@ export function requestSelection(
   text: string,
   action: QuoteAction,
   requestId: string,
+  sourceWindow: Window = window,
 ): void {
   const quote = createSelectionQuote(thread, source, text);
   if (quote === null) return;
@@ -377,6 +404,7 @@ export function requestSelection(
     thread,
     quote,
     action,
+    fromPopout: sourceWindow !== window,
     ...(options?.kind === "notion"
       ? {
           notion: {
@@ -401,16 +429,16 @@ export function requestSelection(
     }
   }
   if (!pendingWrite) {
-    useStairSelection.setState({ request });
+    openSelectionDialog(request);
     return;
   }
   void pendingWrite.then((issue) => {
     if (issue === null) return;
     if (typeof issue !== "string" || useStairSelection.getState().request !== null) {
-      offerNoteRetry(request, issue);
+      offerSelectionRetry(request, issue);
       return;
     }
     toastManager.add({ type: "error", title: issue });
-    useStairSelection.setState({ request });
+    openSelectionDialog(request);
   });
 }

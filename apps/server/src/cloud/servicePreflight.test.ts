@@ -49,6 +49,36 @@ it.each([3, SERVICE_LAUNCHER_PROTOCOL])(
 );
 
 it.layer(NodeServices.layer)("service preflight database", (it) => {
+  it.effect("accepts released Stair migration records without changing them", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const databasePath = path.join(yield* fs.makeTempDirectoryScoped(), "statev2.sqlite");
+      using db = new NodeSqlite.DatabaseSync(databasePath);
+      db.exec("CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, name TEXT)");
+      const insert = db.prepare("INSERT INTO effect_sql_migrations VALUES (?, ?)");
+      for (const [id, name] of migrationManifest) {
+        if (id < 120) insert.run(id, name);
+      }
+      insert.run(120, "StairReaderState");
+      insert.run(121, "ProjectNotionPage");
+      const preflight = () =>
+        runServicePreflight({ databasePath, launcherProtocol: SERVICE_LAUNCHER_PROTOCOL });
+      expect(preflight().status).toBe("ready");
+      expect(
+        db
+          .prepare(
+            "SELECT name FROM effect_sql_migrations WHERE migration_id >= 120 ORDER BY migration_id",
+          )
+          .all(),
+      ).toEqual([{ name: "StairReaderState" }, { name: "ProjectNotionPage" }]);
+      db.exec(
+        "UPDATE effect_sql_migrations SET name = 'StairReaderState' WHERE migration_id = 121",
+      );
+      expect(preflight().status).toBe("blocked");
+    }),
+  );
+
   it.effect("blocks a database that a newer build migrated", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
