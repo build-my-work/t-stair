@@ -10,7 +10,10 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { piUsageReader } from "./usage.ts";
+import { piHome, piUsageReader } from "./usage.ts";
+import { resolvePiLaunchArgs } from "./mcpInjection.ts";
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makePiTextGeneration } from "./textGeneration.ts";
 import { PiAdapterV2Driver, type PiAdapterV2DriverEnv } from "./adapter.ts";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
@@ -111,6 +114,12 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
       continuationGroupKey: continuationIdentity.continuationKey,
     });
     const effectiveConfig = { ...config, enabled } satisfies PiSettings;
+    const home = piHome(processEnv, yield* HostProcess.HomeDirectory, yield* HostProcess.Platform);
+    const launchArgs = resolvePiLaunchArgs(config.launchArgs);
+    const agentDirIndex = launchArgs.ok ? launchArgs.args.lastIndexOf("--agent-dir") : -1;
+    const configuredAgentDir =
+      (launchArgs.ok && agentDirIndex >= 0 ? launchArgs.args[agentDirIndex + 1] : undefined) ||
+      processEnv.PI_CODING_AGENT_DIR?.trim();
     const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(
       resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
         binaryPath: effectiveConfig.binaryPath,
@@ -227,6 +236,18 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
             ),
       orchestrationAdapter,
       textGeneration,
+      skillDirectory: ({ scope, cwd }) =>
+        Effect.succeed(
+          scope === "project"
+            ? pathService.join(cwd, ".agents", "skills")
+            : pathService.resolve(
+                cwd,
+                configuredAgentDir
+                  ? expandHomePath(configuredAgentDir, home)
+                  : pathService.join(home, ".pi", "agent"),
+                "skills",
+              ),
+        ),
     } satisfies ProviderInstance;
   }),
 };

@@ -8,31 +8,13 @@ import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
 } from "@t3tools/provider-core/server/instanceEnvironment";
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
+import { resolveClaudeHomePath } from "./ClaudeConfigDir.ts";
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
 
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
-
-export const resolveClaudeHomePath = Effect.fn("resolveClaudeHomePath")(function* (
-  config: Pick<ClaudeSettings, "homePath">,
-  environment?: NodeJS.ProcessEnv,
-): Effect.fn.Return<string, never, Path.Path> {
-  const path = yield* Path.Path;
-  const home = yield* HostProcess.HomeDirectory;
-  const homePath = config.homePath.trim();
-  if (homePath.length > 0) {
-    return path.resolve(expandHomePath(homePath, home));
-  }
-  // Inherited env vars are not shell-expanded, so a literal `~` stays literal.
-  const inherited = environment?.CLAUDE_CONFIG_DIR?.trim() ?? "";
-  if (inherited.length > 0) {
-    return path.resolve(inherited);
-  }
-  return path.resolve(path.join(home, ".claude"));
-});
 
 export const makeClaudeEnvironment = Effect.fn("makeClaudeEnvironment")(function* (
   config: Pick<ClaudeSettings, "homePath">,

@@ -211,6 +211,7 @@ import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as MindmapFiles from "./project/MindmapFiles.ts";
 import * as ProjectNotes from "./project/ProjectNotes.ts";
 import * as ProjectNotionNotes from "./project/ProjectNotionNotes.ts";
+import * as SkillMarketplace from "./skills/SkillMarketplace.ts";
 import * as ReaderState from "./project/ReaderState.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
@@ -1711,6 +1712,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(MindmapFiles.MindmapFiles)({}),
   Layer.mock(ProjectNotes.ProjectNotes)({}),
   Layer.mock(ProjectNotionNotes.ProjectNotionNotes)({}),
+  Layer.mock(SkillMarketplace.SkillMarketplace)({}),
   Layer.mock(ReaderState.ReaderState)({}),
   Layer.mock(WorktreeSetupTracker.WorktreeSetupTracker)({}),
   FeatureFlags.layerTest(),

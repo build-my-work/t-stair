@@ -15,6 +15,17 @@ export interface CodexHomeLayout {
   readonly continuationKey: string;
 }
 
+export const makeCodexSkillDirectory = Effect.fn("makeCodexSkillDirectory")(function* (
+  environment: NodeJS.ProcessEnv,
+) {
+  const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
+  const hostHome = yield* HostProcess.HomeDirectory;
+  const home = (platform === "win32" ? environment.USERPROFILE : environment.HOME) || hostHome;
+  return (input: { readonly cwd: string; readonly scope: "personal" | "project" }) =>
+    Effect.succeed(path.resolve(input.scope === "project" ? input.cwd : home, ".agents", "skills"));
+});
+
 const KNOWN_SHARED_DIRECTORIES = [
   "sessions",
   "archived_sessions",

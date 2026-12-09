@@ -269,6 +269,7 @@ import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as MindmapFiles from "./project/MindmapFiles.ts";
 import * as ProjectNotes from "./project/ProjectNotes.ts";
 import * as ProjectNotionNotes from "./project/ProjectNotionNotes.ts";
+import * as SkillMarketplace from "./skills/SkillMarketplace.ts";
 import * as ReaderState from "./project/ReaderState.ts";
 import { readWorkflowScript } from "./orchestration-v2/workflowScriptQuery.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
@@ -2175,6 +2176,7 @@ export const layerWsRpc = (
       const mindmapFiles = yield* MindmapFiles.MindmapFiles;
       const projectNotes = yield* ProjectNotes.ProjectNotes;
       const projectNotionNotes = yield* ProjectNotionNotes.ProjectNotionNotes;
+      const skillMarketplace = yield* SkillMarketplace.SkillMarketplace;
       const readerState = yield* ReaderState.ReaderState;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
@@ -4060,6 +4062,26 @@ export const layerWsRpc = (
         [WS_METHODS.projectsSaveNotionNote]: (input) => projectNotionNotes.save(input),
         [WS_METHODS.projectsReadBook]: (input) => readerState.read(input),
         [WS_METHODS.projectsUpdateBook]: (input) => readerState.update(input),
+        [WS_METHODS.skillsCatalog]: (input) =>
+          skillMarketplace.catalog(input).pipe(Effect.mapError(SkillMarketplace.toPublicError)),
+        [WS_METHODS.skillsTargets]: (input) =>
+          skillMarketplace
+            .targets(input.checkout)
+            .pipe(Effect.mapError(SkillMarketplace.toPublicError)),
+        [WS_METHODS.skillsPreview]: (input) =>
+          skillMarketplace
+            .preview(currentSessionId, input)
+            .pipe(Effect.mapError(SkillMarketplace.toPublicError)),
+        [WS_METHODS.skillsCreateUpload]: (input) =>
+          skillMarketplace
+            .createUpload(currentSessionId, input)
+            .pipe(Effect.mapError(SkillMarketplace.toPublicError)),
+        [WS_METHODS.skillsInstall]: (input) =>
+          skillMarketplace
+            .install(currentSessionId, input)
+            .pipe(Effect.mapError(SkillMarketplace.toPublicError)),
+        [WS_METHODS.skillsUninstall]: (input) =>
+          skillMarketplace.uninstall(input).pipe(Effect.mapError(SkillMarketplace.toPublicError)),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
             Effect.mapError(
@@ -4775,6 +4797,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const skillMarketplace = yield* SkillMarketplace.SkillMarketplace;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -4888,6 +4911,7 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
+              Layer.provide(Layer.succeed(SkillMarketplace.SkillMarketplace, skillMarketplace)),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

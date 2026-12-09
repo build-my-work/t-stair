@@ -2451,6 +2451,33 @@ it.layer(
       }),
     );
 
+    it.effect("invalidates all workspace skills after a personal skill changes", () =>
+      Effect.gen(function* () {
+        const h = yield* makeWorkspaceRescanHarness;
+        yield* h.seed("/project-a");
+        yield* h.seed("/project-b");
+        const pending = yield* h.refresh("/project-c").pipe(Effect.forkChild);
+        const completeOldScan = yield* h.nextScan("/project-c");
+
+        yield* h.registry.invalidateWorkspaceSkillSnapshots({
+          instanceIds: [h.first.instance.instanceId],
+        });
+        assert.isString(yield* h.rescannedAtOf);
+        assert.isUndefined(yield* h.skillsOf("/project-a"));
+        assert.isUndefined(yield* h.skillsOf("/project-b"));
+
+        yield* completeOldScan("old-skill");
+        yield* Fiber.join(pending);
+        assert.isUndefined(yield* h.skillsOf("/project-c"));
+
+        const fresh = yield* h.refresh("/project-a").pipe(Effect.forkChild);
+        const completeFreshScan = yield* h.nextScan("/project-a");
+        yield* completeFreshScan("new-skill");
+        yield* Fiber.join(fresh);
+        assert.deepEqual(yield* h.skillsOf("/project-a"), ["new-skill"]);
+      }),
+    );
+
     it.effect("scans scanCwd and keys the workspace snapshot by cwd", () =>
       Effect.gen(function* () {
         const driver = ProviderDriverKind.make("codex");

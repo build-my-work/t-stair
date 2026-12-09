@@ -11,8 +11,8 @@ import {
   makeClaudeContinuationGroupKey,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
-  resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
+import { resolveClaudeHomePath, resolveClaudePersonalSkillDirectory } from "./ClaudeConfigDir.ts";
 
 it.layer(NodeServices.layer)("ClaudeHome", (it) => {
   describe("Claude home resolution", () => {
@@ -38,6 +38,9 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         const environment = { CLAUDE_CONFIG_DIR: inherited };
 
         expect(yield* resolveClaudeHomePath({ homePath: "" }, environment)).toBe(inherited);
+        expect(yield* resolveClaudePersonalSkillDirectory({ homePath: "" }, environment)).toBe(
+          path.join(inherited, "skills"),
+        );
         expect(yield* makeClaudeContinuationGroupKey({ homePath: "" }, environment)).toBe(
           `claude:home:${inherited}`,
         );
@@ -48,6 +51,21 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         );
       }),
     );
+
+    it.effect("requires a cwd-independent directory for a personal skill installation", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const environment = { CLAUDE_CONFIG_DIR: "relative-profile" };
+        expect(
+          yield* resolveClaudePersonalSkillDirectory({ homePath: "" }, environment),
+        ).toBeNull();
+        const explicit = path.resolve("explicit-profile");
+        expect(
+          yield* resolveClaudePersonalSkillDirectory({ homePath: explicit }, environment),
+        ).toBe(path.join(explicit, "skills"));
+      }),
+    );
+
   });
 
   it.effect(

@@ -218,8 +218,8 @@ import {
   claudeSignedOutMessage,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
-  resolveClaudeHomePath,
 } from "../../provider/Drivers/ClaudeHome.ts";
+import { resolveClaudeHomePath } from "../../provider/Drivers/ClaudeConfigDir.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   resolveClaudeCatalogContextWindowTokens,

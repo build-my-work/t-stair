@@ -66,9 +66,9 @@ import {
   makeClaudeContinuationGroupKey,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
-  resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
+import { resolveClaudeHomePath, resolveClaudePersonalSkillDirectory } from "./ClaudeConfigDir.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
@@ -543,6 +543,13 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       enabled,
       snapshot,
       invalidateCaches: Cache.invalidateAll(capabilitiesProbeCache),
+      skillDirectory: ({ scope, cwd }) =>
+        scope === "project"
+          ? Effect.succeed(path.join(cwd, ".claude", "skills"))
+          : resolveClaudePersonalSkillDirectory(effectiveConfig, processEnv).pipe(
+              Effect.provideService(Path.Path, path),
+              Effect.provideService(HostProcess.HomeDirectory, homeDirectory),
+            ),
       workspaceRescans: Stream.fromQueue(workspaceRescans),
       // Unreadable settings report no limit; the thread's own notice covers a refused mode.
       runtimeModeLimitsForCwd: (cwd: string) =>

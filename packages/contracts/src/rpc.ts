@@ -540,7 +540,27 @@ import {
   StairReaderState,
 } from "./stairReader.ts";
 
+import {
+  SkillCatalogEntry,
+  SkillCatalogInput,
+  SkillInstallInput,
+  SkillMarketplaceError,
+  SkillPreview,
+  SkillPreviewInput,
+  SkillTargetOptions,
+  SkillTargetOptionsInput,
+  SkillUninstallInput,
+  SkillUploadInput,
+  SkillUploadResult,
+} from "./skillMarketplace.ts";
+
 export const WS_METHODS = {
+  skillsCatalog: "skills.catalog",
+  skillsTargets: "skills.targets",
+  skillsPreview: "skills.preview",
+  skillsCreateUpload: "skills.createUpload",
+  skillsInstall: "skills.install",
+  skillsUninstall: "skills.uninstall",
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -2787,7 +2807,39 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
+const SkillRpcError = Schema.Union([SkillMarketplaceError, EnvironmentAuthorizationError]);
+
 export const WsRpcGroup = RpcGroup.make(
+  Rpc.make(WS_METHODS.skillsCatalog, {
+    payload: SkillCatalogInput,
+    success: Schema.Array(SkillCatalogEntry),
+    error: SkillRpcError,
+  }),
+  Rpc.make(WS_METHODS.skillsTargets, {
+    payload: SkillTargetOptionsInput,
+    success: SkillTargetOptions,
+    error: SkillRpcError,
+  }),
+  Rpc.make(WS_METHODS.skillsPreview, {
+    payload: SkillPreviewInput,
+    success: SkillPreview,
+    error: SkillRpcError,
+  }),
+  Rpc.make(WS_METHODS.skillsCreateUpload, {
+    payload: SkillUploadInput,
+    success: SkillUploadResult,
+    error: SkillRpcError,
+  }),
+  Rpc.make(WS_METHODS.skillsInstall, {
+    payload: SkillInstallInput,
+    success: Schema.Void,
+    error: SkillRpcError,
+  }),
+  Rpc.make(WS_METHODS.skillsUninstall, {
+    payload: SkillUninstallInput,
+    success: Schema.Void,
+    error: SkillRpcError,
+  }),
   WsIssuesListRpc,
   WsIssuesDetailRpc,
   WsIssuesCommentsRpc,

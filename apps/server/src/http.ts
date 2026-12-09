@@ -3,6 +3,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
+  SKILL_PACKAGE_UPLOAD_PATH,
 } from "@t3tools/contracts";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
 import {
@@ -79,6 +80,7 @@ import {
 } from "./httpCors.ts";
 import { matchesConditionalHeaders, matchesIfNoneMatch, weakFileEtag } from "./httpConditional.ts";
 import { requestUrl } from "./requestUrl.ts";
+import * as SkillMarketplace from "./skills/SkillMarketplace.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
@@ -815,6 +817,37 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
       : HttpServerResponse.text(stored.detail, { status: stored.status });
   }),
   SIGNED_URL_ROUTE_OPTIONS,
+);
+
+export const layerSkillUploadRoute = Layer.unwrap(
+  Effect.gen(function* () {
+    const marketplace = yield* SkillMarketplace.SkillMarketplace;
+    return HttpRouter.add(
+      "POST",
+      `${SKILL_PACKAGE_UPLOAD_PATH}/*`,
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const url = requestUrl(request);
+        const token = Option.getOrUndefined(url)?.pathname.slice(
+          SKILL_PACKAGE_UPLOAD_PATH.length + 1,
+        );
+        if (!token) return HttpServerResponse.text("Not Found", { status: 404 });
+        const body = yield* Stream.toPull(request.stream);
+        return yield* marketplace.upload(token, Stream.fromPull(Effect.succeed(body))).pipe(
+          Effect.mapError(SkillMarketplace.toPublicError),
+          Effect.map((preview) => HttpServerResponse.jsonUnsafe(preview)),
+          Effect.catch((error) =>
+            Effect.succeed(
+              HttpServerResponse.text(error.detail, {
+                status: error.code === "expired" ? 404 : 400,
+              }),
+            ),
+          ),
+        );
+      }),
+      SIGNED_URL_ROUTE_OPTIONS,
+    );
+  }),
 );
 
 const decodeBuildManifest = Schema.decodeUnknownEffect(
