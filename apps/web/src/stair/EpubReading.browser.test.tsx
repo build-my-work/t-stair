@@ -160,12 +160,13 @@ it("resumes the saved EPUB chapter and preserves paragraph breaks in selected pa
   ).toBeNull();
   const addNote = screen.getByRole("button", { name: "Add Note" });
   await addNote.click();
-  const requestId = requestSelection.mock.lastCall?.[4];
+  const requestId = requestSelection.mock.lastCall?.[5];
   expect(requestId).toEqual(expect.any(String));
   await addNote.click();
-  expect(requestSelection.mock.lastCall?.[4]).toBe(requestId);
+  expect(requestSelection.mock.lastCall?.[5]).toBe(requestId);
   await screen.getByRole("button", { name: "Add Chat" }).click();
   expect(requestSelection).toHaveBeenCalledWith(
+    expect.anything(),
     scopeThreadRef(book.environmentId, book.threadId),
     expect.objectContaining({
       locator: expect.objectContaining({ cfi: expect.stringMatching(/^epubcfi\(\/6\/4!/) }),
@@ -180,7 +181,7 @@ it("resumes the saved EPUB chapter and preserves paragraph breaks in selected pa
   selection?.addRange(range);
   passage.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   await addNote.click();
-  expect(requestSelection.mock.lastCall?.[4]).not.toBe(requestId);
+  expect(requestSelection.mock.lastCall?.[5]).not.toBe(requestId);
 });
 
 it.each(["reading size", "appearance", "publisher appearance", "publisher stylesheet"] as const)(

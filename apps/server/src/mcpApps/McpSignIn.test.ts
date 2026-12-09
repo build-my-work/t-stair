@@ -56,7 +56,7 @@ const harness = (options: {
   const layer = McpSignIn.layer.pipe(
     Layer.provide(
       Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-        getInstance: () => Effect.succeed(undefined),
+        getInstance: () => Effect.undefined,
       }),
     ),
     Layer.provide(Layer.mock(McpSignInNotices.McpSignInNotices)({})),
@@ -267,7 +267,7 @@ const toolsHarness = (
   const layer = McpSignIn.layer.pipe(
     Layer.provide(
       Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-        getInstance: () => Effect.succeed(undefined),
+        getInstance: () => Effect.undefined,
       }),
     ),
     Layer.provide(
