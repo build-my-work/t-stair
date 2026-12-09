@@ -42,7 +42,7 @@ import {
   findInlinedExternalPackages,
   selectCliRuntimeExternalDependencies,
 } from "./lib/cli-external-packages.ts";
-import { loadRepoEnv } from "./lib/public-config.ts";
+import { loadOfficialT3ConnectDefaults, loadRepoEnv } from "./lib/public-config.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 import { resolveTaggedSourceVersion } from "./lib/tagged-source-version.ts";
@@ -648,6 +648,15 @@ export class InlinedExternalPackageError extends Schema.TaggedError<InlinedExter
 ) {
   override get message(): string {
     return `The server bundle inlined packages that must stay external: ${this.packages.join(", ")}. These are native addons or their loaders; inlined, they resolve prebuilds relative to the bundle and silently lose native acceleration. Check the deps.neverBundle wiring in apps/server/vite.config.ts.`;
+  }
+}
+
+class DesktopConnectConfigurationError extends Schema.TaggedError<DesktopConnectConfigurationError>()(
+  "DesktopConnectConfigurationError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "Failed to load the public T3 Connect configuration for the desktop build.";
   }
 }
 
@@ -1845,6 +1854,7 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
   repoRoot: string,
   appVersion: string,
   verbose: boolean,
+  connectEnv: Readonly<Record<string, string>> = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -1870,7 +1880,7 @@ const buildDesktopBundlesUnlocked = Effect.fn("buildDesktopBundlesUnlocked")(fun
           ChildProcess.make(spawnCommand.command, spawnCommand.args, {
             cwd: repoRoot,
             shell: spawnCommand.shell,
-            env: { APP_VERSION: appVersion },
+            env: { ...connectEnv, APP_VERSION: appVersion },
             extendEnv: true,
           }),
           { label: "vp run build:desktop", verbose },
@@ -3753,7 +3763,16 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
 
   if (!options.skipBuild) {
     yield* Effect.log("[desktop-artifact] Building desktop/server/web artifacts...");
-    yield* buildDesktopBundlesUnlocked(repoRoot, appVersion, options.verbose);
+    const connectEnv =
+      options.platform === "mac" &&
+      resolveDesktopUpdateChannel(appVersion) === "latest" &&
+      !isDesktopPreviewVersion(appVersion)
+        ? yield* Effect.try({
+            try: () => loadOfficialT3ConnectDefaults({ repoRoot }),
+            catch: (cause) => new DesktopConnectConfigurationError({ cause }),
+          })
+        : {};
+    yield* buildDesktopBundlesUnlocked(repoRoot, appVersion, options.verbose, connectEnv);
   }
 
   const requiredBuildInputs = [

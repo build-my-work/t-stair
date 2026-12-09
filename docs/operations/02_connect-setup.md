@@ -4,7 +4,7 @@ Deployment and client configuration for T3 Connect. See [T3 Connect](../internal
 
 ## Public application configuration
 
-T3 Connect is disabled in a fresh clone. Copy `.env.example` to `.env` for production, or set these public identifiers in `.env` / `.env.local` (process env > `.env.local` > `.env`):
+The stable T Stair macOS desktop build uses the production T3 Connect identifiers in `.env.example` when no Connect configuration is supplied. For other builds, copy `.env.example` to `.env` to use the production deployment. To use a custom deployment, set these public identifiers in the process environment, `.env.local`, or `.env` in that order of precedence.
 
 ```dotenv
 T3CODE_CLERK_PUBLISHABLE_KEY=<publishable key>

@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { loadRepoEnv } from "./public-config.ts";
+import { loadOfficialT3ConnectDefaults, loadRepoEnv } from "./public-config.ts";
 
 const temporaryDirectories: string[] = [];
 
@@ -51,6 +51,32 @@ describe("loadRepoEnv", () => {
       VITE_T3CODE_RELAY_URL: "https://ci.example.test",
     });
   });
+});
+
+it("uses only the example's Connect settings as defaults for an unconfigured desktop release", () => {
+  const repoRoot = makeTemporaryDirectory();
+  const officialConfig = {
+    T3CODE_CLERK_PUBLISHABLE_KEY: "pk_official",
+    T3CODE_CLERK_JWT_TEMPLATE: "template_official",
+    T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_official",
+    T3CODE_RELAY_URL: "https://relay.official.example.test",
+  };
+  NodeFS.writeFileSync(
+    NodePath.join(repoRoot, ".env.example"),
+    [
+      ...Object.entries(officialConfig).map(([key, value]) => `${key}=${value}`),
+      "T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN=example_ingest_token",
+    ].join("\n"),
+  );
+  const options = { baseEnv: {}, repoRoot };
+  expect(loadOfficialT3ConnectDefaults(options)).toEqual(officialConfig);
+  expect(loadRepoEnv(options)).toEqual({});
+
+  NodeFS.writeFileSync(
+    NodePath.join(repoRoot, ".env.local"),
+    "VITE_T3CODE_RELAY_URL=https://custom.example.test\n",
+  );
+  expect(loadOfficialT3ConnectDefaults(options)).toEqual({});
 });
 
 function makeTemporaryDirectory() {

@@ -19,15 +19,24 @@ export interface T3CodePublicConfig {
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
+interface RepoEnvOptions {
+  readonly baseEnv?: Environment;
+  readonly repoRoot?: string;
+}
+
 const REPO_ROOT = NodePath.resolve(NodeURL.fileURLToPath(import.meta.url), "../../..");
+
+const T3_CONNECT_PUBLIC_ENV_KEYS = [
+  "T3CODE_CLERK_PUBLISHABLE_KEY",
+  "T3CODE_CLERK_JWT_TEMPLATE",
+  "T3CODE_CLERK_CLI_OAUTH_CLIENT_ID",
+  "T3CODE_RELAY_URL",
+] as const;
 
 export function loadRepoEnv({
   baseEnv = process.env,
   repoRoot = REPO_ROOT,
-}: {
-  readonly baseEnv?: Environment;
-  readonly repoRoot?: string;
-} = {}): Record<string, string | undefined> {
+}: RepoEnvOptions = {}): Record<string, string | undefined> {
   const rootEnv = readEnvFile(NodePath.join(repoRoot, ".env"));
   const localEnv = readEnvFile(NodePath.join(repoRoot, ".env.local"));
   const config = resolvePublicConfig(baseEnv, localEnv, rootEnv);
@@ -99,6 +108,24 @@ export function loadRepoEnv({
         }
       : {}),
   };
+}
+
+export function loadOfficialT3ConnectDefaults({
+  baseEnv = process.env,
+  repoRoot = REPO_ROOT,
+}: RepoEnvOptions = {}): Record<string, string> {
+  const env = loadRepoEnv({ baseEnv, repoRoot });
+  // Clerk and relay settings must point at the same deployment.
+  if (T3_CONNECT_PUBLIC_ENV_KEYS.some((key) => env[key]?.trim())) return {};
+
+  const exampleEnv = readEnvFile(NodePath.join(repoRoot, ".env.example"));
+  return Object.fromEntries(
+    T3_CONNECT_PUBLIC_ENV_KEYS.map((key) => {
+      const value = exampleEnv[key]?.trim();
+      if (!value) throw new Error(`Missing ${key} in .env.example.`);
+      return [key, value] as const;
+    }),
+  );
 }
 
 function resolvePublicConfig(...sources: readonly Environment[]): T3CodePublicConfig {
