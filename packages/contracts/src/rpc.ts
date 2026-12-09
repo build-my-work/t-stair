@@ -2107,6 +2107,8 @@ const WsMcpGatewaySignOutRpc = Rpc.make(WS_METHODS.mcpGatewaySignOut, {
   payload: McpGatewayServerInput,
   success: Schema.Void,
   error: Schema.Union([ProviderMcpSignInError, EnvironmentAuthorizationError]),
+});
+
 const WsProviderNotionMcpListRpc = Rpc.make(WS_METHODS.providerNotionMcpList, {
   payload: ProviderNotionMcpListInput,
   success: ProviderNotionMcpListResult,

@@ -283,19 +283,19 @@ function ProjectNotionPageSetting({
 
   return (
     <SettingsRow
-      title={gt("Notion page")}
+      title={gt`Notion page`}
       description={
         invalid
-          ? gt("Enter a full Notion page link.")
+          ? gt`Enter a full Notion page link.`
           : pageUrl === ""
             ? undefined
-            : gt("Clear the link and save to unlink the page.")
+            : gt`Clear the link and save to unlink the page.`
       }
       control={
         <div className="flex w-full items-center gap-2 sm:w-80">
           <Input
             size="sm"
-            aria-label={gt("Notion page URL")}
+            aria-label={gt`Notion page URL`}
             aria-invalid={invalid}
             value={value}
             disabled={disabled || saving}
@@ -669,7 +669,7 @@ function ProjectDetail({
               pageUrl={singleProject.notionPageUrl ?? ""}
               disabled={!canEditGroup}
               onSave={(notionPageUrl) =>
-                updateAllMembers({ notionPageUrl }, gt("Could not save the Notion page"))
+                updateAllMembers({ notionPageUrl }, gt`Could not save the Notion page`)
               }
             />
           )}

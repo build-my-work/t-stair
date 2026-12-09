@@ -345,7 +345,9 @@ export function RightPanelSurfaceContent(props: {
             onOpenFile={
               useProjectRoot
                 ? (path) =>
-                    useRightPanelStore.getState().openFile(threadRef, path, undefined, "kept", "project")
+                    useRightPanelStore
+                      .getState()
+                      .openFile(threadRef, path, undefined, "kept", "project")
                 : files.onOpenFile
             }
             onAttachFile={files.onAttachFile}

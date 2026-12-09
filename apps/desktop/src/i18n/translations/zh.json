@@ -205,11 +205,11 @@
   "7b82ecc522028dbb": "复制图片",
   "a99041bf11de0677": "桌面配置",
   "4188ef53a7b02ef1": "图片",
-  "7d26e2a5b526b7d6": "添加到会话",
-  "95729c9264ff9e8a": "添加到笔记",
-  "ed37bcdebca5523f": "选择笔记文件…",
-  "28465908bc9483df": "添加到其他会话…",
-  "f589e1eef1cf5b37": "新建会话",
-  "4a1c9fea976febfd": "选择 Notion 页面…",
-  "eeddb1c3733f8015": "新建 Notion 页面…"
+  "7cda2b15ef9cbbb3": "Add Chat",
+  "2dbe24684f4e9734": "Add Note",
+  "02aee9e3f4ca0197": "Choose Notion page…",
+  "837512b912b7a79f": "Choose note file…",
+  "13162e03291dda49": "New Notion page…",
+  "421bc720970329db": "Add to another chat…",
+  "ca7992a9097a028a": "New Chat"
 }

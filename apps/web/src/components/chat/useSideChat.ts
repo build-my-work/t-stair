@@ -46,7 +46,10 @@ export interface SideChatQuoteRequest {
 }
 
 /** What a new side chat starts with: a message it sends, or a prompt left unsent in its composer. */
-type SideChatStart = { readonly message?: SideChatMessage; readonly quoteRequest?: SideChatQuoteRequest };
+type SideChatStart = {
+  readonly message?: SideChatMessage;
+  readonly quoteRequest?: SideChatQuoteRequest;
+};
 
 function readActiveSideChat(parentRef: ScopedThreadRef): ScopedThreadRef | null {
   const surface = selectActiveRightPanelSurface(

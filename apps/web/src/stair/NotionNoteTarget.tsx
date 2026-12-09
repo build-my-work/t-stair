@@ -51,8 +51,8 @@ function PageRow(props: TreeProps & { readonly page: ProjectNotionChildPage }) {
           aria-expanded={expanded}
           aria-label={
             expanded
-              ? gt("Collapse {title}", { title: props.page.title })
-              : gt("Expand {title}", { title: props.page.title })
+              ? gt`Collapse ${{ title: props.page.title }}`
+              : gt`Expand ${{ title: props.page.title }}`
           }
           onClick={() => setExpanded(!expanded)}
         >
@@ -240,7 +240,7 @@ export function NotionNoteTarget(props: {
       </div>
       {create ? (
         <Input
-          aria-label={gt("Notion note title")}
+          aria-label={gt`Notion note title`}
           value={title}
           maxLength={200}
           disabled={props.pending}

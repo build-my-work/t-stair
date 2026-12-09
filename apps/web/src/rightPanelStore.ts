@@ -1359,7 +1359,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                 surface.id === surfaceId && surface.kind === "file",
             );
             const preview =
-              root !== "project" && tabMode === "preview" && (!existing || isPreviewFileSurface(existing));
+              root !== "project" &&
+              tabMode === "preview" &&
+              (!existing || isPreviewFileSurface(existing));
             const surface = fileSurface(
               relativePath,
               normalizeRevealLine(line),
@@ -1415,7 +1417,10 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             const target: RightPanelSurface =
               relativePath === "" && root === "thread"
                 ? { ...singletonSurface("files"), ...trail }
-                : { ...fileSurface(relativePath, null, ++lastFileRevealRequestId, "kept", root), ...trail };
+                : {
+                    ...fileSurface(relativePath, null, 1, "kept", root),
+                    ...trail,
+                  };
             const existing = current.surfaces.some(
               (surface, i) => i !== index && surface.id === target.id,
             );

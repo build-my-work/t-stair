@@ -1,3 +1,9 @@
+import * as ReaderState from "../src/project/ReaderState.ts";
+import * as SkillMarketplace from "../src/skills/SkillMarketplace.ts";
+import * as ProjectNotionNotes from "../src/project/ProjectNotionNotes.ts";
+import * as ProjectNotes from "../src/project/ProjectNotes.ts";
+import * as MindmapFiles from "../src/project/MindmapFiles.ts";
+import * as NotionMcp from "../src/mcpApps/NotionMcp.ts";
 // @effect-diagnostics nodeBuiltinImport:off - Measures real local HTTP, SSE, and WebSocket sockets.
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -1307,6 +1313,12 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       );
 
       const layerUnusedServices = Layer.mergeAll(
+        Layer.mock(ReaderState.ReaderState)({}),
+        Layer.mock(SkillMarketplace.SkillMarketplace)({}),
+        Layer.mock(ProjectNotionNotes.ProjectNotionNotes)({}),
+        Layer.mock(ProjectNotes.ProjectNotes)({}),
+        Layer.mock(MindmapFiles.MindmapFiles)({}),
+        Layer.mock(NotionMcp.NotionMcp)({}),
         Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
         Layer.mock(DocumentText.DocumentText)({}),
         Layer.mock(ServerSecretStore.ServerSecretStore)({}),

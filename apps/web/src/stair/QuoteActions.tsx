@@ -31,9 +31,7 @@ export function QuoteActions({
       ) : null}
       <Menu>
         <MenuTrigger
-          render={
-            <Button size="icon-sm" variant="ghost" aria-label={gt("More quotation actions")} />
-          }
+          render={<Button size="icon-sm" variant="ghost" aria-label={gt`More quotation actions`} />}
         >
           <EllipsisIcon aria-hidden="true" />
         </MenuTrigger>

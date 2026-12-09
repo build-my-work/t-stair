@@ -52,15 +52,13 @@ export function NotionMcpSettings({
   };
 
   return (
-    <SettingsSection title={gt("Notion MCP")}>
+    <SettingsSection title={gt`Notion MCP`}>
       <SettingsRow
-        title={gt("Connection status")}
-        description={gt(
-          "Open a Notion project chat using this Codex instance to sign in and check page access.",
-        )}
+        title={gt`Connection status`}
+        description={gt`Open a Notion project chat using this Codex instance to sign in and check page access.`}
         control={
           <Button size="sm" variant="outline" disabled={loading} onClick={() => void check()}>
-            {loading ? gt("Checking…") : gt("Check connection")}
+            {loading ? gt`Checking…` : gt`Check connection`}
           </Button>
         }
       >
@@ -82,7 +80,7 @@ export function NotionMcpSettings({
               <Button
                 size="icon-sm"
                 variant="ghost"
-                aria-label={gt("Copy launch argument")}
+                aria-label={gt`Copy launch argument`}
                 onClick={() => copyToClipboard(notionArgument)}
               >
                 {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}

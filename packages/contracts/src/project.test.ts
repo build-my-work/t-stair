@@ -1,9 +1,15 @@
 import { assert, it as effectIt } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { describe, expect, it } from "vite-plus/test";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 
-import { ProjectFaviconPath, ReceivedProjectIcon, parseNotionProjectPageLink, NotionProjectPageUrl } from "./project.ts";
+import {
+  ProjectFaviconPath,
+  ReceivedProjectIcon,
+  parseNotionProjectPageLink,
+  NotionProjectPageUrl,
+} from "./project.ts";
 
 describe("Notion project page links", () => {
   const pageId = "0123456789abcdef0123456789abcdef";
@@ -27,7 +33,6 @@ describe("Notion project page links", () => {
     expect(valid(`https://www.notion.so/${pageId}`)).toBe(true);
   });
 });
-
 
 const decodeFaviconPath = Schema.decodeUnknownEffect(ProjectFaviconPath);
 

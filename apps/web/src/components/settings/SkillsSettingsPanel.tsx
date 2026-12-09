@@ -260,7 +260,7 @@ function Marketplace(props: {
             if (value === "skills-sh" || value === "eduhub") setMarket(value);
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt("Skill catalog")}>
+          <SelectTrigger size="sm" aria-label={gt`Skill catalog`}>
             <SelectValue />
           </SelectTrigger>
           <SelectPopup>
@@ -272,8 +272,8 @@ function Marketplace(props: {
           className="min-w-40 flex-1"
           value={query}
           maxLength={200}
-          aria-label={gt("Search skills")}
-          placeholder={gt("Search skills")}
+          aria-label={gt`Search skills`}
+          placeholder={gt`Search skills`}
           onChange={(event) => {
             const value = event.currentTarget.value;
             setQuery(value);
@@ -297,8 +297,8 @@ function Marketplace(props: {
           className="min-w-40 flex-1"
           value={github}
           disabled={!canImport}
-          placeholder={gt("GitHub repository or skill URL")}
-          aria-label={gt("GitHub repository or skill URL")}
+          placeholder={gt`GitHub repository or skill URL`}
+          aria-label={gt`GitHub repository or skill URL`}
           maxLength={4096}
           onChange={(event) => setGithub(event.currentTarget.value)}
         />
@@ -479,9 +479,9 @@ export function SkillsSettingsPanel({
       setPreview({ target, data });
     } catch (failure) {
       if (isSkillError(failure) && failure.code === "current") {
-        setNotice(gt("This skill is up to date."));
+        setNotice(gt`This skill is up to date.`);
       } else {
-        setProblem(errorDisplayMessage(failure, m) ?? gt("Could not prepare this skill."));
+        setProblem(errorDisplayMessage(failure, m) ?? gt`Could not prepare this skill.`);
       }
     }
     setBusy(false);
@@ -547,8 +547,8 @@ export function SkillsSettingsPanel({
               if (selected) setInstanceId(selected.instanceId);
             }}
           >
-            <SelectTrigger size="sm" aria-label={gt("Agent instance")}>
-              <SelectValue>{() => agentName(provider) || gt("Select an agent")}</SelectValue>
+            <SelectTrigger size="sm" aria-label={gt`Agent instance`}>
+              <SelectValue>{() => agentName(provider) || gt`Select an agent`}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
               {providers.map((entry) => (
@@ -565,8 +565,8 @@ export function SkillsSettingsPanel({
               if (value !== null) setCheckoutKey(value);
             }}
           >
-            <SelectTrigger size="sm" aria-label={gt("Skill installation scope")}>
-              <SelectValue>{() => selectedCheckout?.title ?? gt("Personal")}</SelectValue>
+            <SelectTrigger size="sm" aria-label={gt`Skill installation scope`}>
+              <SelectValue>{() => selectedCheckout?.title ?? gt`Personal`}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
               <SelectItem value="personal">

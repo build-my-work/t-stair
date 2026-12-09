@@ -32,7 +32,9 @@ export function ThreadLinkPicker({
   const gt = useGT();
   const threads = useVisibleThreadShells();
   const projects = useProjects();
-  const otherEnvironmentIds = useConnectedEnvironmentIds().filter((id) => projectId === undefined && id !== environmentId);
+  const otherEnvironmentIds = useConnectedEnvironmentIds().filter(
+    (id) => projectId === undefined && id !== environmentId,
+  );
   const environmentLabel = useEnvironment(environmentId)?.label ?? gt`this environment`;
   const [query, setQuery] = useState("");
   // Mounts older settled threads matching the query, which shells may leave out.
@@ -55,7 +57,10 @@ export function ThreadLinkPicker({
       (thread) => projectId === undefined || thread.projectId === projectId,
     ),
     environmentId,
-    (thread) => matches(projectId === undefined ? `${thread.title} ${projectNameFor(thread) ?? ""}` : thread.title),
+    (thread) =>
+      matches(
+        projectId === undefined ? `${thread.title} ${projectNameFor(thread) ?? ""}` : thread.title,
+      ),
   );
   // An older match elsewhere only reaches the shells once its environment's search answers.
   const searchStatus = localSearch.isPending
@@ -67,7 +72,12 @@ export function ThreadLinkPicker({
         : null;
   return (
     <Command mode="none" value={query} onValueChange={setQuery} aria-label={gt`Choose a thread`}>
-      <CommandInput placeholder={projectId === undefined ? gt`Search threads or projects...` : gt`Search threads`} disabled={pending} />
+      <CommandInput
+        placeholder={
+          projectId === undefined ? gt`Search threads or projects...` : gt`Search threads`
+        }
+        disabled={pending}
+      />
       <CommandList className="max-h-80 overflow-y-auto">
         {candidates.length === 0 ? (
           <div role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">

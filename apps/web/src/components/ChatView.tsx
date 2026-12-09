@@ -190,7 +190,7 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { isElectron } from "../env";
 import { useActiveThreadRef } from "../hooks/useActiveThreadRef";
-import { composerRequiresModifier, formatAssistantCitationForComposer } from "../composer-logic";
+import { composerRequiresModifier } from "../composer-logic";
 import {
   deriveTimelineEntriesFromVisibleTurnItems,
   derivePhase,
@@ -766,7 +766,9 @@ export default function ChatView(props: ChatViewProps) {
   const locationCitation =
     citationHref === null ? null : assistantCitationFromLocation(citationHref);
   const citationActivation = citationKey ?? citationHref ?? "";
-  const userCitation = useLocation({ select: (location) => location.state.stairUserCitation === true });
+  const userCitation = useLocation({
+    select: (location) => location.state.stairUserCitation === true,
+  });
   const citationRequest = (
     locationCitation &&
     locationCitation.environmentId === environmentId &&

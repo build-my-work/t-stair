@@ -106,19 +106,24 @@ it.each([
       onCopyMindmapLink={onCopyMindmapLink}
     />,
   );
-  await userEvent.click(screen.getByRole("button", { name: "chapter.drawnix" }), {
-    button: "right",
+  showContextMenu.mockReset();
+  showContextMenu.mockResolvedValueOnce(input.offersLink ? "copy-mindmap-link" : null);
+  await act(async () => {
+    screen
+      .getByRole("button", { name: "chapter.drawnix" })
+      .element()
+      .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   });
-  await expect.element(page.getByRole("menuitem", { name: "Copy path" })).toBeVisible();
-  const copyLink = page.getByRole("menuitem", { name: "Copy mind map link" });
+  await vi.waitFor(() => expect(showContextMenu).toHaveBeenCalledOnce());
+  const items = showContextMenu.mock.calls[0]?.[0] as Array<{ id: string; label: string }>;
+  expect(items).toContainEqual({ id: "copy-path", label: "Copy path" });
+  expect(items.some((item) => item.id === "copy-mindmap-link")).toBe(input.offersLink);
   if (input.offersLink) {
-    await userEvent.click(copyLink);
-    expect(onCopyMindmapLink).toHaveBeenCalledExactlyOnceWith(mindmap.relativePath);
+    await vi.waitFor(() =>
+      expect(onCopyMindmapLink).toHaveBeenCalledExactlyOnceWith(mindmap.relativePath),
+    );
   } else {
-    expect(copyLink.query()).toBeNull();
     expect(onCopyMindmapLink).not.toHaveBeenCalled();
-    await userEvent.keyboard("{Escape}");
-    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
   }
 });
 

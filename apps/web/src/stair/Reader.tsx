@@ -282,7 +282,7 @@ export function BookReadingActions(props: {
         ) : null}
       </div>
       {showList ? (
-        <ul className="grid max-h-48 gap-1 overflow-y-auto" aria-label={gt("Highlights")}>
+        <ul className="grid max-h-48 gap-1 overflow-y-auto" aria-label={gt`Highlights`}>
           {state.highlights.map((entry) => (
             <li className="flex items-start gap-2" key={entry.id}>
               <button

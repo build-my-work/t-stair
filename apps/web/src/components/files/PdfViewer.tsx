@@ -709,8 +709,8 @@ export default function PdfViewer(props: {
             {gt`${plural(
               { count: pdf.numPages },
               {
-                one: part`${{ current: (pageLabels[current] || String(current + 1)) }} / ${{ count: pdf.numPages }} page`,
-                other: part`${{ current: (pageLabels[current] || String(current + 1)) }} / ${{ count: pdf.numPages }} pages`,
+                one: part`${{ current: pageLabels[current] || String(current + 1) }} / ${{ count: pdf.numPages }} page`,
+                other: part`${{ current: pageLabels[current] || String(current + 1) }} / ${{ count: pdf.numPages }} pages`,
               },
             )}`}
           </span>

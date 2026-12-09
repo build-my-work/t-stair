@@ -65,7 +65,6 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         ).toBe(path.join(explicit, "skills"));
       }),
     );
-
   });
 
   it.effect(

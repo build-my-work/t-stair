@@ -306,7 +306,9 @@ export async function appendSelectionNote(
     actionProps: {
       children: m(msg("Open note")),
       onClick: () =>
-        useRightPanelStore.getState().openFile(request.thread, writtenPath, undefined, "kept", "project"),
+        useRightPanelStore
+          .getState()
+          .openFile(request.thread, writtenPath, undefined, "kept", "project"),
     },
   });
   return null;

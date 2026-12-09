@@ -345,10 +345,10 @@ export function ServerBrowserSurface(props: {
     }
     const action = await ensureLocalApi().contextMenu.show<StairQuoteAction>(
       [
-        { id: "chat", label: gt("Add Chat") },
+        { id: "chat", label: gt`Add Chat` },
         ...(noteMenu ?? []),
-        { id: "choose-chat", label: gt("Add to another chat…") },
-        { id: "new-chat", label: gt("New Chat") },
+        { id: "choose-chat", label: gt`Add to another chat…` },
+        { id: "new-chat", label: gt`New Chat` },
       ],
       request.position,
     );
@@ -366,7 +366,7 @@ export function ServerBrowserSurface(props: {
     else
       toastManager.add({
         type: "error",
-        title: gt("Select the quotation again on the current page."),
+        title: gt`Select the quotation again on the current page.`,
         ...(selection ? { description: selection.text } : {}),
       });
   });

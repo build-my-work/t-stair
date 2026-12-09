@@ -75,7 +75,7 @@ function NoteTarget(props: TargetProps & { readonly cwd: string }) {
         </DialogDescription>
       </DialogHeader>
       <Input
-        aria-label={gt("Project Markdown file")}
+        aria-label={gt`Project Markdown file`}
         list={suggestionsId}
         disabled={props.pending}
         value={path}

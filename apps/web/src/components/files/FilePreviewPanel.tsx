@@ -8,7 +8,15 @@ import { StairReader } from "~/stair/Reader";
 import { useProject } from "~/state/entities";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type FileTabMode, useRightPanelStore } from "~/rightPanelStore";
-import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, SaveIcon, Table2Icon } from "lucide-react";
+import {
+  DownloadIcon,
+  CopyIcon,
+  CheckIcon,
+  Code2Icon,
+  EyeIcon,
+  SaveIcon,
+  Table2Icon,
+} from "lucide-react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
@@ -155,7 +163,11 @@ import {
   workspaceAssetResource,
 } from "./filePreviewMode";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
-import { changeFileSaveSession, flushPendingFileSave, useFileSaveSession } from "./fileSaveSessions";
+import {
+  changeFileSaveSession,
+  flushPendingFileSave,
+  useFileSaveSession,
+} from "./fileSaveSessions";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import {
   getOptimisticProjectFileQueryData,
@@ -1496,7 +1508,12 @@ function FilePreviewPanelContent({
     m,
   );
   const canWriteDrawnix =
-    isDrawnix && canWriteFiles && !isHostFile && !!file.data?.revision && !file.data.truncated && file.data.readOnly !== true;
+    isDrawnix &&
+    canWriteFiles &&
+    !isHostFile &&
+    !!file.data?.revision &&
+    !file.data.truncated &&
+    file.data.readOnly !== true;
   const [fileRefreshRevision, setFileRefreshRevision] = useState(0);
   const attemptedPath = file.readError?.resolvedPath ?? file.readError?.operationPath;
   // Folder links fail file reads; retain mutation refresh to detect conversion to files. Host folders own

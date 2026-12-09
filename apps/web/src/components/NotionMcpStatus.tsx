@@ -10,10 +10,10 @@ export function NotionMcpStatus({
   return (
     <span className="text-sm text-muted-foreground">
       {status === "authorized"
-        ? gt("Authorized")
+        ? gt`Authorized`
         : status === "sign-in-required"
-          ? gt("Sign-in required")
-          : gt("Unavailable")}
+          ? gt`Sign-in required`
+          : gt`Unavailable`}
     </span>
   );
 }

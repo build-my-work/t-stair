@@ -10,7 +10,7 @@ import {
   captureEpubSelection,
   findEpubReadingRange,
 } from "~/components/files/epubReadingLocation";
-import { fileContentRevision } from "~/components/files/fileContentRevision";
+import { readingTextFingerprint } from "~/components/files/fileContentRevision";
 import { getThemeSnapshot, setAppearanceMode } from "~/hooks/useTheme";
 import { useRightPanelStore, type BookQuotation } from "~/rightPanelStore";
 import { act, render } from "../../test/render";
@@ -25,6 +25,10 @@ const saved = vi.hoisted(() => ({
 const { requestSelection } = vi.hoisted(() => ({ requestSelection: vi.fn() }));
 
 vi.mock("./selection", () => ({ requestSelection }));
+vi.mock(import("./noteOptions"), async (original) => ({
+  ...(await original()),
+  useStairNoteOptions: () => ({ kind: "file" }),
+}));
 
 const book = {
   environmentId: EnvironmentId.make("local"),
@@ -39,7 +43,7 @@ const resumedBook = { ...book, relativePath: "reflow.epub" };
 
 vi.mock(import("~/state/projects"), async (importOriginal) => {
   const original = await importOriginal();
-  const { fileContentRevision } = await import("~/components/files/fileContentRevision");
+  const { readingTextFingerprint } = await import("~/components/files/fileContentRevision");
   const bookState = Atom.make(
     AsyncResult.success({
       progress: { kind: "epub" as const, index: 1, offset: 80 },
@@ -52,14 +56,13 @@ vi.mock(import("~/state/projects"), async (importOriginal) => {
             chapter: 1,
             title: "Reading resumed",
             start: 0,
-            range: { end: saved.raw.length, fingerprint: fileContentRevision(saved.raw) },
+            range: { end: saved.raw.length, fingerprint: readingTextFingerprint(saved.raw) },
           },
         },
       ],
     }),
   );
   const permission = Atom.make(false);
-  const canAppend = Atom.make(true);
   const reflowedBookState = Atom.make(
     AsyncResult.success({
       progress: { kind: "epub" as const, index: 1, offset: 80, cfi: "epubcfi(/6/4!/4/4/1:0)" },
@@ -68,7 +71,6 @@ vi.mock(import("~/state/projects"), async (importOriginal) => {
   );
   return {
     ...original,
-    projectNoteAppendAllowedAtom: () => canAppend,
     projectEnvironment: {
       ...original.projectEnvironment,
       readBook: (target) =>
@@ -138,7 +140,7 @@ it("resumes the saved EPUB chapter and preserves paragraph breaks in selected pa
     text: "A new passage\n\nNext paragraph",
     locator: {
       start: saved.raw.length,
-      range: { end: saved.raw.length + raw.length, fingerprint: fileContentRevision(raw) },
+      range: { end: saved.raw.length + raw.length, fingerprint: readingTextFingerprint(raw) },
     },
   });
   const bookSelection = captureEpubSelection(passage.ownerDocument.body, 1);

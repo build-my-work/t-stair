@@ -57,7 +57,7 @@ export function CreateMindmapAction(props: {
   if (!canCreate) return null;
   return (
     <>
-      <FileSurfaceAction label={gt("New mind map")} onPress={() => setOpen(true)}>
+      <FileSurfaceAction label={gt`New mind map`} onPress={() => setOpen(true)}>
         <GitForkIcon className="size-3.5" />
       </FileSurfaceAction>
       <Dialog
@@ -76,7 +76,7 @@ export function CreateMindmapAction(props: {
             </DialogDescription>
           </DialogHeader>
           <Input
-            aria-label={gt("Mind map file path")}
+            aria-label={gt`Mind map file path`}
             value={path}
             placeholder="mindmaps/reading.drawnix"
             onChange={(event) => {

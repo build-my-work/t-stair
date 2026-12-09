@@ -1,5 +1,9 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { AuthFilesystemWriteScope, type EnvironmentId, type ProjectWriteFileResult } from "@t3tools/contracts";
+import {
+  AuthFilesystemWriteScope,
+  type EnvironmentId,
+  type ProjectWriteFileResult,
+} from "@t3tools/contracts";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -263,17 +267,18 @@ const fileSaveSessions = createFileSaveSessions({
         : null;
     const failure = result._tag === "Failure" ? squashAtomCommandFailure(result) : null;
     const failureCode =
-      failure && typeof failure === "object" && "failure" in failure
-        ? failure.failure
-        : undefined;
+      failure && typeof failure === "object" && "failure" in failure ? failure.failure : undefined;
     const revisionConflict = failureCode === "revision_conflict";
     const fileTooLarge = failureCode === "file_too_large";
     const toastId = toastManager.add({
       type: "error",
       title: revisionConflict
         ? m(msg("The file changed on disk. Your unsaved edits are still open."))
-        : fileTooLarge ? m(msg("The Drawnix file exceeds the 8 MiB limit.")) : m(msg("Could not save file")),
-      description: revisionConflict || fileTooLarge ? relativePath : (reason ?? m(msg("Please try again."))),
+        : fileTooLarge
+          ? m(msg("The Drawnix file exceeds the 8 MiB limit."))
+          : m(msg("Could not save file")),
+      description:
+        revisionConflict || fileTooLarge ? relativePath : (reason ?? m(msg("Please try again."))),
       onRemove: onDismissed,
       ...(revisionConflict || fileTooLarge
         ? {
@@ -290,10 +295,7 @@ const fileSaveSessions = createFileSaveSessions({
                   )
                     return;
                   if (
-                    !fileSaveSessions.discard(
-                      { environmentId, cwd, relativePath },
-                      draft.contents,
-                    )
+                    !fileSaveSessions.discard({ environmentId, cwd, relativePath }, draft.contents)
                   )
                     return;
                   clearProjectFileQueryData(environmentId, cwd, relativePath);

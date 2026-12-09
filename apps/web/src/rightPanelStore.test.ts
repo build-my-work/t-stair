@@ -46,7 +46,7 @@ describe("rightPanelStore", () => {
   it("keeps Project files distinct from equal paths in a thread worktree", () => {
     const store = useRightPanelStore.getState();
     store.openFile(refA, "notes/reading.md");
-    store.openFile(refA, "notes/reading.md", undefined, "project");
+    store.openFile(refA, "notes/reading.md", undefined, "kept", "project");
     const surfaces = () =>
       selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces;
     expect(surfaces().map(({ id }) => id)).toEqual([
@@ -74,14 +74,14 @@ describe("rightPanelStore", () => {
     };
     const active = () =>
       selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA);
-    store.openFile(refA, "book.pdf", undefined, "project", quotation);
+    store.openFile(refA, "book.pdf", undefined, "kept", "project", quotation);
     expect(active()).toMatchObject({ bookQuotation: quotation });
 
-    store.openFile(refA, "notes.md", undefined, "project");
+    store.openFile(refA, "notes.md", undefined, "kept", "project");
     store.activateSurface(refA, "project-file:book.pdf");
     expect(active()).not.toHaveProperty("bookQuotation");
 
-    store.openFile(refA, "book.pdf", undefined, "project", quotation);
+    store.openFile(refA, "book.pdf", undefined, "kept", "project", quotation);
     expect(active()).toMatchObject({ bookQuotation: quotation });
     await reloadRightPanelStore();
     expect(active()).not.toHaveProperty("bookQuotation");

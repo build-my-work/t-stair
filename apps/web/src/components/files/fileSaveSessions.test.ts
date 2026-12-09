@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, type ProjectWriteFileResult } from "@t3tools/contracts";
 import { Cause } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -175,7 +175,9 @@ describe("file save sessions", () => {
 
   it("shows one failure at a time and reports again once it is dismissed", async () => {
     using h = setup();
-    const failure = AsyncResult.failure(Cause.fail("permission denied"));
+    const failure = AsyncResult.failure<ProjectWriteFileResult, string>(
+      Cause.fail("permission denied"),
+    );
     h.persist
       .mockResolvedValueOnce(AsyncResult.failure(Cause.interrupt()))
       .mockResolvedValueOnce(failure)

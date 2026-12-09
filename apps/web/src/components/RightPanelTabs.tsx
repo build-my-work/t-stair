@@ -624,14 +624,17 @@ function RightPanelEmptyState(props: {
                   <span
                     className={cn(
                       "min-w-0 flex-1 truncate",
-                      action.label === "Browser" && (props.browserProfiles.length > 1 || !!props.onOpenProjectNotionPage) && "pr-7",
+                      action.label === "Browser" &&
+                        (props.browserProfiles.length > 1 || !!props.onOpenProjectNotionPage) &&
+                        "pr-7",
                     )}
                   >
                     {messages(action.label)}
                   </span>
                   <Kbd>{action.shortcut}</Kbd>
                 </button>
-                {action.label === "Browser" && (props.browserProfiles.length > 1 || !!props.onOpenProjectNotionPage) ? (
+                {action.label === "Browser" &&
+                (props.browserProfiles.length > 1 || !!props.onOpenProjectNotionPage) ? (
                   <Menu>
                     <MenuTrigger
                       render={

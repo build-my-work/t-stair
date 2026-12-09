@@ -81,7 +81,7 @@ export function NotionMcpPageCheck({
     }
   };
 
-  const label = gt("Check Notion page");
+  const label = gt`Check Notion page`;
   return (
     <>
       <SharedTooltipTrigger
@@ -140,7 +140,7 @@ export function NotionMcpPageCheck({
                           disabled={checking}
                           onClick={() => void check(server)}
                         >
-                          {checking ? gt("Checking…") : gt("Check access")}
+                          {checking ? gt`Checking…` : gt`Check access`}
                         </Button>
                       ) : status === "sign-in-required" ? (
                         <McpSignInAction

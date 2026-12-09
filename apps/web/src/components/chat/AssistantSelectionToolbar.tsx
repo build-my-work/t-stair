@@ -314,8 +314,13 @@ export function AssistantSelectionToolbar({
       }}
     >
       {selection.userMessage ? (
-        <Button type="button" size="sm" variant="ghost" disabled={tooLong}
-          onClick={() => keepQuotation("chat")}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={tooLong}
+          onClick={() => keepQuotation("chat")}
+        >
           <QuoteIcon aria-hidden="true" />
           {gt`Add Chat`}
         </Button>

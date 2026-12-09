@@ -114,7 +114,6 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
-import { useComposerDraftStore } from "../composerDraftStore";
 import {
   queueWorkspaceFocusFromPalette,
   restoreWorkspaceFocusFromPalette,
@@ -1885,7 +1884,7 @@ function OpenCommandPaletteDialog(props: {
         kind: "action",
         value: "action:open-project-notion",
         searchTerms: ["notion", "project homepage", "browser"],
-        title: gt("Open project Notion page"),
+        title: gt`Open project Notion page`,
         icon: <LinkIcon className={ITEM_ICON_CLASS} />,
         run: () =>
           openProjectNotionPage({
@@ -2522,7 +2521,7 @@ function OpenCommandPaletteDialog(props: {
   const newProjectName = newProjectFromNotion
     ? notionPage === null
       ? ""
-      : (notionPage.suggestedTitle ?? gt("Notion project"))
+      : (notionPage.suggestedTitle ?? gt`Notion project`)
     : query.trim();
   const canSubmitNewProject =
     newProjectFlow !== null &&
@@ -2995,8 +2994,8 @@ function OpenCommandPaletteDialog(props: {
                   value: "new-project:switch-type",
                   searchTerms: [],
                   title: newProjectFromNotion
-                    ? gt("Create a Git repository")
-                    : gt("Create from a Notion page"),
+                    ? gt`Create a Git repository`
+                    : gt`Create from a Notion page`,
                   icon: newProjectFromNotion ? (
                     <FolderGit2Icon className={ITEM_ICON_CLASS} />
                   ) : (
@@ -3027,7 +3026,9 @@ function OpenCommandPaletteDialog(props: {
     workspaceFolder !== null
       ? gt`Choose a workspace folder`
       : newProjectFlow !== null
-        ? newProjectFromNotion ? gt`Notion page URL` : gt`Project name`
+        ? newProjectFromNotion
+          ? gt`Notion page URL`
+          : gt`Project name`
         : (remoteProjectInputPlaceholder(addProjectCloneFlow, messages) ??
           getCommandPaletteInputPlaceholder(paletteMode, messages));
   const isSubmenu = paletteMode === "submenu" || paletteMode === "submenu-browse";
