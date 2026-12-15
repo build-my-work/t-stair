@@ -22,6 +22,7 @@ import { toastManager } from "~/components/ui/toast";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { m } from "~/i18n/messages";
 import "@ttsworld/drawnix/index.css";
+import "./drawnixFile.css";
 
 function parse(content: string) {
   try {

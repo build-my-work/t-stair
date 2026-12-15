@@ -1,0 +1,48 @@
+/* react-board ships its viewport styles outside the CSS exported by Drawnix. */
+.drawnix .plait-board-container {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  color: #333;
+}
+
+.drawnix .board-active-svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The default map follows the app without writing a theme change to the file.
+   Plait gives the root its own light fill. */
+.drawnix .theme-default .board-host-svg {
+  background-color: light-dark(#fff, #141414);
+}
+
+.drawnix .theme-default [plait-mind_child] .plait-text-container {
+  color: light-dark(#333, #fff);
+}
+
+.drawnix .theme-colorful .board-host-svg {
+  background-color: #fff;
+}
+.drawnix .theme-soft .board-host-svg {
+  background-color: #f5f5f5;
+}
+.drawnix .theme-retro .board-host-svg {
+  background-color: #f9f8ed;
+}
+.drawnix .theme-dark .board-host-svg {
+  background-color: #141414;
+}
+.drawnix .theme-starry .board-host-svg {
+  background-color: #0d2537;
+}
+
+.drawnix .island {
+  --island-bg-color: var(--popover);
+  --island-border-color: var(--border);
+  --color-on-surface: var(--popover-foreground);
+  --icon-fill-color: var(--color-on-surface);
+  --color-surface-secondary-container: transparent;
+  --color-surface-high: var(--accent);
+}
