@@ -2314,6 +2314,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         capturing: current?.capturing ?? false,
         viewerSize: current?.viewerSize ?? null,
         ...(current?.favicon ? { favicon: current.favicon } : {}),
+        ...(current?.noteTarget ? { noteTarget: current.noteTarget } : {}),
         ...(current?.serverTab ? { serverTab: current.serverTab } : {}),
         updatedAt,
       };

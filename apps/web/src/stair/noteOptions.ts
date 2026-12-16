@@ -3,6 +3,7 @@ import {
   parseNotionProjectPageLink,
   type ContextMenuItem,
   type NotionNoteDefault,
+  type ScopedProjectRef,
   type ScopedThreadRef,
   type ServerConfig,
   type StairQuoteAction,
@@ -20,6 +21,7 @@ type NoteOptions =
   | { readonly kind: "file" }
   | {
       readonly kind: "notion";
+      readonly project: ScopedProjectRef;
       readonly rootPageId: string;
       readonly defaultNote: NotionNoteDefault | undefined;
     };
@@ -38,6 +40,7 @@ function resolveOptions(
   const preferred = config.settings.projectSettingsOverrides[project.id]?.notionNoteDefault;
   return {
     kind: "notion",
+    project: { environmentId: project.environmentId, projectId: project.id },
     rootPageId: root.pageId,
     defaultNote: preferred?.rootPageId === root.pageId ? preferred : undefined,
   };
@@ -73,11 +76,13 @@ export function useStairNoteOptions(thread: ScopedThreadRef): NoteOptions | null
 export function stairNoteMenu(
   options: NoteOptions | null,
   resolve: MessageResolver,
+  surface: "browser" | "quote" = "quote",
 ): ContextMenuItem<StairQuoteAction>[] {
   if (!options) return [];
   const notion = options.kind === "notion" ? options : undefined;
+  const noteTitle = surface === "quote" ? notion?.defaultNote?.title : undefined;
   const items: ContextMenuItem<StairQuoteAction>[] = [
-    { id: "note", label: notion?.defaultNote?.title ?? resolve(msg("Add Note")) },
+    { id: "note", label: noteTitle ?? resolve(msg("Add Note")) },
     {
       id: "choose-note",
       label: notion ? resolve(msg("Choose Notion page…")) : resolve(msg("Choose note file…")),

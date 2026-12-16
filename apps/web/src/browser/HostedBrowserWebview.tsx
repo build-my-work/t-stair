@@ -91,9 +91,7 @@ export function HostedBrowserWebview(props: {
   } = props;
   const clientSettingsHydrated = useClientSettingsHydrated();
   const config = usePreviewWebviewConfig(threadRef.environmentId, profileId);
-  const noteOptions = useStairNoteOptions(threadRef);
-  const noteKind = noteOptions?.kind;
-  const noteTitle = noteOptions?.kind === "notion" ? noteOptions.defaultNote?.title : undefined;
+  const noteKind = useStairNoteOptions(threadRef)?.kind;
   const [initialSrc] = useState(() => initialUrl ?? "about:blank");
   const tabLeaseRef = useRef<AcquiredDesktopTab | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -144,14 +142,9 @@ export function HostedBrowserWebview(props: {
     const bridge = window.desktopBridge?.preview;
     if (!bridge || !clientSettingsHydrated) return;
     withDesktopTab(runtimeTabId, () =>
-      bridge.setNoteTarget(
-        runtimeTabId,
-        noteKind === undefined
-          ? null
-          : { kind: noteKind, ...(noteTitle === undefined ? {} : { defaultTitle: noteTitle }) },
-      ),
+      bridge.setNoteTarget(runtimeTabId, noteKind === undefined ? null : { kind: noteKind }),
     );
-  }, [clientSettingsHydrated, runtimeTabId, noteKind, noteTitle]);
+  }, [clientSettingsHydrated, runtimeTabId, noteKind]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies the server color scheme to the desktop preview tab through the desktop bridge
   useEffect(() => {

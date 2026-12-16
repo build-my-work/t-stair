@@ -819,7 +819,7 @@ export const make = Effect.gen(function* () {
               if (note) {
                 menuTemplate.push(
                   {
-                    label: note.defaultTitle ?? m(msg("Add Note")),
+                    label: m(msg("Add Note")),
                     click: () => void addQuote("note"),
                   },
                   {

@@ -1052,7 +1052,6 @@ export const DesktopPreviewSetColorSchemeInputSchema = Schema.Struct({
 export const DesktopPreviewNoteTarget = Schema.NullOr(
   Schema.Struct({
     kind: Schema.Literals(["file", "notion"]),
-    defaultTitle: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
   }),
 );
 export type DesktopPreviewNoteTarget = typeof DesktopPreviewNoteTarget.Type;

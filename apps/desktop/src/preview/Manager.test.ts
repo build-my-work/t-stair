@@ -1051,6 +1051,18 @@ describe("PreviewManager", () => {
     ),
   );
 
+  effectIt.effect("keeps the project's note destination when navigating a Browser tab", () =>
+    withManager((manager) =>
+      Effect.gen(function* () {
+        const target = { kind: "notion" } as const;
+        yield* manager.createTab("tab_notes");
+        yield* manager.setNoteTarget("tab_notes", target);
+        yield* manager.navigate("tab_notes", "https://example.com/");
+        expect(yield* manager.getNoteTarget("tab_notes")).toEqual(target);
+      }),
+    ),
+  );
+
   effectIt.effect("hands a mind map link to the app instead of opening a Browser popup", () =>
     withManager((manager) =>
       Effect.gen(function* () {
